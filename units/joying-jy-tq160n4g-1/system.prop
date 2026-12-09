@@ -1,0 +1,49 @@
+# Unit props for the Joying JY-TQ160N4G-1 (FYT build 35420) -> /system/build.prop, added after the
+# generic system.prop (BoardConfig.mk). Values are this unit's live values (getprop on the stock unit).
+# For another unit, take them from its own stock getprop, /oem/app/config.txt and /oem/app/fyt.prop.
+
+# --- FYT props that stock FYT init sets. Kept for the FIRST boot as a safety net even with patch P0
+# (same values; P0 loads them from /oem too). Remove once `getprop | grep fyt` matches stock without them.
+# Originally: STOPGAP until patch P0 re-implements FYT init
+# (docs:fyt-software/car-stack-runtime.md). Hardcoded for THIS unit; on stock they are
+# re-read every boot from /oem/app/*.prop and /sys/fytver, so an AllAppUpdate can change them.
+# Derived by FYT init from /sys/fytver/{platform,subplatform,boardtype}:
+ro.fyt.platform=6315
+ro.fyt.realplatform=6315
+ro.fyt.boardtype=F
+ro.fyt.mcu_type=1
+sys.fyt.platform=6315
+sys.fyt.subplatform=1
+# From /oem/app/config.txt (stock unit).
+# sys.fyt.bluetooth_type=1 is the trigger for "service blink" in vendor init.syu.rc.
+ro.fyt.launcher=com.android.launcher4
+ro.fyt.amp_type=0
+sys.fyt.bluetooth_type=1
+persist.sys.zlink.mic.vol=9.9
+sys.fyt.ec_version=6
+persist.fyt.zh_frontview_enable=false
+ro.fyt.splitscreen=0
+persist.syu.hideforsettings=Factory_Btn_CarLogo
+# From /oem/app/fyt.prop (stock unit).
+ro.build.fytmanufacturer=43
+ro.fyt.uiid=6
+ro.build.fytinputmethod=com.google.android.inputmethod.pinyin/.PinyinIME
+ro.fyt.usb_enable=1
+ro.fyt.def.sb.radio=6
+ro.fyt.def.sb.dvd=5
+ro.fyt.def.sb.btphone=5
+ro.fyt.def.sb.btav=3
+ro.fyt.def.sb.ipod=5
+ro.fyt.def.sb.aux=4
+ro.fyt.def.sb.player=5
+ro.fyt.def.sb.navi=5
+ro.fyt.def.sb.tv=5
+ro.fyt.amp_out_soundic_def=19
+ro.fyt.amp_in_soundic_def=19
+ro.fyt.loud_enable=0
+ro.fyt.backcar_track_enable=0
+ro.fyt.backcar_radar_enable=0
+persist.fyt.fm.rdsstate=on
+# Live value, source not dumped (probably /oem/app/fyt_build.prop); used by the lsec I2S event path
+# (docs:fyt-software/car-stack-runtime.md).
+ro.lsec.i2s_event=1

@@ -15,17 +15,16 @@ PRODUCT_SHIPPING_API_LEVEL := 29
 # Dynamic partitions, non-A/B, no retrofit (R07, LPD).
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 
-# Display: 1280x720 at ~9", ro.sf.lcd_density=160 (vendor build.prop) -> mdpi.
+# Build options and the selected unit (FYT_UNIT, units/<unit>/unit.mk).
+include $(LOCAL_PATH)/fyt-unit.mk
+
+# Display: the unit's panel and density (unit.mk; the density itself is in the stock vendor build.prop).
 PRODUCT_AAPT_CONFIG := normal large
-PRODUCT_AAPT_PREF_CONFIG := mdpi
+PRODUCT_AAPT_PREF_CONFIG := $(FYT_UNIT_AAPT_PREF_CONFIG)
 
 # Overlays (minimal; FYT's own framework-res values are not ported yet).
 DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
-# Build options (defaults in fyt-config.mk; override in fyt-config.local.mk, which is git-ignored).
-# BoardConfig.mk includes the same files for the board-level options (FYT_DEV_ACCESS).
--include $(LOCAL_PATH)/fyt-config.local.mk
-include $(LOCAL_PATH)/fyt-config.mk
 
 # Optional ADB key baked in (userdebug builds only): put your ~/.android/adbkey.pub in prebuilt/adb_keys
 # (git-ignored, one public key per line) so ADB works right after a /data wipe without tapping "Allow".
@@ -71,7 +70,7 @@ endif
 
 # Side touch keys (goodix-ts 250/251) as AOSP HOME/BACK until P3/P5a.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl
+    $(FYT_UNIT_DIR)/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl
 
 # Hard-wired unit: car apps and the launcher out of Doze / app standby.
 PRODUCT_COPY_FILES += \
@@ -137,7 +136,7 @@ PRODUCT_PACKAGES += \
 # -----------------------------------------------------------------------------
 # Proprietary FYT system files (extract-files.sh -> vendor/fyt/ums512_1h10)
 # -----------------------------------------------------------------------------
-$(call inherit-product, vendor/fyt/ums512_1h10/ums512_1h10-vendor.mk)
+$(call inherit-product, $(FYT_UNIT_VENDOR_DIR)/ums512_1h10-vendor.mk)
 
 # AOSP libusb replaces FYT's copy (same path, AOSP module wins). Needed by carlink's libcps_7862 /
 # libcarplay_plugin_* (docs:fyt-software/firmware-inventory.md).

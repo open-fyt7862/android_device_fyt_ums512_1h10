@@ -123,6 +123,17 @@ def sign_in_place(path, key, cert):
             sys.exit("sign: comment footer does not point at the EOCD")
 
 
+def unit_stock_build(unit):
+    """FYT_UNIT_STOCK_BUILD from units/<unit>/unit.mk (the stock build the restore package must be)."""
+    mk = os.path.join(HERE, "../../units", unit, "unit.mk")
+    if not os.path.exists(mk):
+        sys.exit("no unit %s (%s)" % (unit, mk))
+    m = re.search(r"^FYT_UNIT_STOCK_BUILD\s*:?=\s*(\S+)", open(mk).read(), re.M)
+    if not m:
+        sys.exit("%s does not set FYT_UNIT_STOCK_BUILD" % mk)
+    return m.group(1)
+
+
 def read_official(pkg):
     with zipfile.ZipFile(pkg) as outer:
         names = outer.namelist()
@@ -208,8 +219,9 @@ def build_restore(a, key, cert, updater):
             if otacert != open(cert, "rb").read().strip():
                 sys.exit("refusing: official package is not signed with the AOSP testkey we have")
             meta = src.read("META-INF/com/android/metadata").decode()
-            if "pre-device=ums512_1h10" not in meta or "post-build-incremental=35420" not in meta:
-                sys.exit("refusing: official package is not ums512_1h10 build 35420")
+            build = unit_stock_build(a.unit)
+            if "pre-device=ums512_1h10" not in meta or ("post-build-incremental=%s" % build) not in meta:
+                sys.exit("refusing: official package is not ums512_1h10 build %s (unit %s)" % (build, a.unit))
             with zipfile.ZipFile(pkg_path, "w", allowZip64=False) as dst:
                 for name in RESTORE_ENTRIES:
                     zi = src.getinfo(name)
@@ -323,6 +335,7 @@ def main():
     ap.add_argument("--boot", help="restore: boot image to use instead of the official stock one")
     ap.add_argument("--no-wipe", action="store_true",
                     help="leave out updatecfg.txt (keeps /data). restore: only for the acceptance test on stock; lineage: update sticks after the first install")
+    ap.add_argument("--unit", default="joying-jy-tq160n4g-1", help="unit folder under units/ (restore: stock build check)")
     ap.add_argument("--keys", default=os.path.join(HERE, "../../keys"))
     a = ap.parse_args()
     key = os.path.join(a.keys, "testkey.key.pem")

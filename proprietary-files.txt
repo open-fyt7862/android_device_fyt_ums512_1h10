@@ -1,4 +1,8 @@
-# proprietary-files.system.txt -- DRAFT (generated offline from stock build 35420 system.img)
+# FYT system blobs carried into the LineageOS image: the TEMPLATE for every unit, without sha1 pins.
+# Each unit has its own pinned copy in units/<unit>/proprietary-files.txt (made by tools/unit/new-unit.py,
+# checked by tools/unit/check-unit.py: same entries as this file, apart from lines marked "# optional").
+# Format: [-]src[:dst][;ARGS]  ("-" = packaged module, e.g. an APK). Lines starting with # are comments.
+
 # Device: Joying JY-TQ160N4G-1 / FYT 6315 / Unisoc UMS512 (ums512_1h10), LineageOS 17.1 system replacement.
 # Format: LineageOS extract-utils, paths relative to /system, "|sha1" pins the stock blob.
 # Vendor, /oem (FYT apps), socko and kernel are kept as stock images and are NOT listed here.
@@ -16,128 +20,128 @@
 # /system/etc/public.libraries.txt, so the LineageOS public.libraries.android.txt must list them too.
 # libsyu_jni: MCU/video/backlight sysfs (SWC, audio, camera); libjni_serial: MCU UART /dev/ttyS0 (SWC);
 # libjni_i2c, libjni_toolkit (brightness, QST), libsqlcontrol, libsqltouch (touch/keys), libjni_spectrum (audio EQ).
-lib/libsyu_jni.so|729fec548286413585907b97196ec0a908b8d822
-lib64/libsyu_jni.so|439f8afe0507e4783a4e9818ffa6c7f779613391
-lib/libjni_serial.so|ddadc622ad41dc393979f1f373fcbe2b0b9d49c6
-lib64/libjni_serial.so|2c503596cdd8aee6e94240e62098a069aef512bf
-lib/libjni_i2c.so|7857cbe6db393bfd2d9a9976551e5a493936c9a8
-lib64/libjni_i2c.so|4528818c59ac752940b5ea736ee10bc86ab3d6ff
-lib/libjni_toolkit.so|1cd29f931e96ee9da6f10240a99816fbe47b8b39
-lib64/libjni_toolkit.so|d738164f29b2d63e8653ff289c82f42f75dfba18
-lib/libsqlcontrol.so|2a29b62d92bed3d46cc393eff83875dcd30d272f
-lib64/libsqlcontrol.so|10625c312988c62636b68241428f431c02d0017d
-lib/libsqltouch.so|2a64ed8203ad966e36e161cbd1790beec778dc88
-lib64/libsqltouch.so|c8c81d32b6788f3d7190246d049bed4fc52832a2
-lib/libjni_spectrum.so|bd8857ecd63e12459082f1037bdce6d93013a972
-lib64/libjni_spectrum.so|4f2c3e0be7d1c6904c842a3566a4cd48571f2925
+lib/libsyu_jni.so
+lib64/libsyu_jni.so
+lib/libjni_serial.so
+lib64/libjni_serial.so
+lib/libjni_i2c.so
+lib64/libjni_i2c.so
+lib/libjni_toolkit.so
+lib64/libjni_toolkit.so
+lib/libsqlcontrol.so
+lib64/libsqlcontrol.so
+lib/libsqltouch.so
+lib64/libsqltouch.so
+lib/libjni_spectrum.so
+lib64/libjni_spectrum.so
 
 # FYT platform crypto / ACC power
 # liblscrypto: NEEDED by libsyu_jni, libls_power_manager_native, sqlwarn (reads /dev/block/by-name/fytdata, /sys/fytver).
 # libls_power_manager_native: System.loadLibrary from services.jar LsecPowerManagerServiceEx (ACC sleep/wake).
-lib/liblscrypto.so|492701576eb7dab94af0fc4b55b3396c1942f551
-lib64/liblscrypto.so|2966ca1b33971779789e5981106d40d4fa600830
-lib/libls_power_manager_native.so|07d5d12f92112892031cb85671fa410ff6444d50
-lib64/libls_power_manager_native.so|2feb5a380a92792abd53b380586a70e06820f090
+lib/liblscrypto.so
+lib64/liblscrypto.so
+lib/libls_power_manager_native.so
+lib64/libls_power_manager_native.so
 
 # Radio (NXP685x tuner, /dev/sqlradio)
 # libfmjni (JNI for com.syu.radio/ms FmNative) -> libsqlfmservice; sqlfmserver = binder service "sqlfmservice"
 # (started on sys.lsec.externalfm=1; running live). Needs SELinux types sqlfmserver/lsec_service.
-lib/libfmjni.so|31f952a6d7b6d4999dfc5bc7335f70744e4005e4
-lib64/libfmjni.so|ddd52baed6eaca0f3d60359095286970ad7e5f6c
-lib/libsqlfmservice.so|421839bb636d0ec509480b84e9c5213b8b48e5a9
-lib64/libsqlfmservice.so|693c2ebe2216374d5bb8712ed82dcedc77561c94
-bin/sqlfmserver|5b05e5e24486de1217379061e82f2a704e9e6819
+lib/libfmjni.so
+lib64/libfmjni.so
+lib/libsqlfmservice.so
+lib64/libsqlfmservice.so
+bin/sqlfmserver
 
 # CarPlay / Android Auto (com.syu.carlink)
 # CarplayService (64-bit) NEEDS libcps_7862.so from /data/data/com.syu.carlink/lib (cps.sh sets LD_LIBRARY_PATH);
 # registers binder "CarplayServer". lmdnsd = Bonjour for wireless CarPlay (ilink.sh). libmfi = Apple MFi chip on /dev/i2c-2
 # (also NEEDED by sqlwarn). libusb + libmdnssd-client are NEEDED by carlink libcps_7862 / libcarplay_plugin_* (not stock AOSP).
-bin/CarplayService|d237ed900c44096e60df3bc367f2f4bff9a3300d
-bin/cps.sh|bffd5e6cac2ffd536d9333c68d66cfc543137baa
-bin/ilink.sh|8be35ea4f10bff3ea71b670a081f48e3a04f1488
-bin/lmdnsd|c1649a3da74de22c9e1d29c878810719d5915692
-lib/liblmdnsd.so|07d67afd8dc5f54f2e47e1facc9e8024a1f4a0f5
-lib64/liblmdnsd.so|6728676cceb54040c52f89fbbaaa64ce4da4b485
-lib/libmfi.so|e58130187f73ee034806bd748c86bff0ac09958e
-lib64/libmfi.so|6f0698e076aa4cee47388aff613c646c686226ae
+bin/CarplayService
+bin/cps.sh
+bin/ilink.sh
+bin/lmdnsd
+lib/liblmdnsd.so
+lib64/liblmdnsd.so
+lib/libmfi.so
+lib64/libmfi.so
 # Not carried: AOSP builds its own libusb module at the same path and wins (first build).
 # Both are libusb 1.0; if CarPlay misbehaves, compare symbols with the stock copy.
 # lib/libusb.so|204356ef5a4abdfcaa3a456cb6a9d51185ce6974
 # Not carried: AOSP builds its own libusb module at the same path and wins (first build).
 # Both are libusb 1.0; if CarPlay misbehaves, compare symbols with the stock copy.
 # lib64/libusb.so|5c8e1ab5584cbd7759d679bf5ad1eb63f72ffc7b
-lib/libmdnssd-client.so|a6f9c138c83ad0d66a9a56bf42cdc6728020ebac
-lib64/libmdnssd-client.so|9d6cbc7e079199945cb318b5bb5702030135b1f8
-res/cp/logo_120x120.png|c4f26f34ed315a3ae15588b998dd02860a089fd3
-res/cp/logo_160x120.png|c539fdd11a249f96083340e247df419ea9f03442
-res/cp/logo_180x180.png|559d3752b433acb28445890a9b4d2cd52e717756
-res/cp/logo_256x256.png|9fbc52b468633a1e5d89e58369d3abc8ed7a8d08
+lib/libmdnssd-client.so
+lib64/libmdnssd-client.so
+res/cp/logo_120x120.png
+res/cp/logo_160x120.png
+res/cp/logo_180x180.png
+res/cp/logo_256x256.png
 
 # iPhone USB pairing helpers (CarPlay wired)
 # ipairusbd + ipair started on sys.lsec.iphone_attach=true (init.syu.rc). idb = iOS device bridge (32-bit, NEEDS 32-bit libssl:
 # not in stock /system/lib, so it likely never runs; keep only if testing shows a caller).
-bin/ipair|ebe945978a7801ecdeeaa235d9ab702ec564f8d3
-bin/ipairusbd|4438b3bf92aef4182a49826d98fa5097a509d888
-bin/idb|e548df1b2a291e7f461165a45189fe93caccd977
+bin/ipair
+bin/ipairusbd
+bin/idb
 
 # Bluetooth (FYT "blink" stack, sys.fyt.bluetooth_type=1)
 # init.syu.rc starts /oem/bin/blink (32-bit); stock also ships /system/bin/blink (same name; /oem/bin contents not dumped, unverified copy).
 # blink talks HFP/A2DP over /dev/ttyS0|BT_serial and libaudioclient/libtinyalsa. /oem/blink_config.ini etc. are symlinks to res/bluetooth/.
 # bttype probes the BT module on /dev/ttyS0 and sets persist.lsec.bluetooth_type.
-bin/blink|26f7925d241bd13ccfb43a11e8d99fd08155e8a7
-bin/bttype|0b00356ed2de6b8b41e0ee2ecc9a6ba56c8087e0
-res/bluetooth/blink_config.ini|7a17f811be154408338c59845fe25daefa59db04
-res/bluetooth/blink_ring.mp3|2bbab59dba86bd0165c502361b40d1f6bf0e371a
-res/bluetooth/config.ini|05b0f129f68df59eff066e3ea09f0247f27b4ca3
-res/bluetooth/ring.mp3|2bbab59dba86bd0165c502361b40d1f6bf0e371a
-res/bluetooth/TL.INI|b9752528c244de000a3c21a96e45823f454e2d5f
-res/bluetooth/libwapm.so|2e5d242f0bc7549d55786fc1ba3324c05272102a
+bin/blink
+bin/bttype
+res/bluetooth/blink_config.ini
+res/bluetooth/blink_ring.mp3
+res/bluetooth/config.ini
+res/bluetooth/ring.mp3
+res/bluetooth/TL.INI
+res/bluetooth/libwapm.so
 
 # Bluetooth alternative module stacks (OPTIONAL: only for other BT chips; this unit uses type 1 = blink)
 # blink131 (type 7), brlinkd (type 2, IVT: needs res/bluetooth/libbt_platform.so + libbrlink.so), gocsdk* (types 3-6).
-bin/blink131|fb696653a7bc383e03a2a4d1b52f77d3f91967c6
-bin/brlinkd|d9d2df67e10e38e050ab6e9373dea8809aa1fd13
-res/bluetooth/libbt_platform.so|44ead31e82e516b8d352a9157b27929c1686be84
-res/bluetooth/libbrlink.so|ac17d8d1369fe57ee708fa7d9c1b305ed1d5d10f
-bin/gocsdk|85858909612d8ba0feda51c8638401cef6b0b9de
-bin/gocsdk2|e78b39449115b8902879c28d3828ab41715f04b2
-bin/gocsdk5|d1a4003952b62020b404f8776a66d6ee85d8232d
-bin/gocsdk7|7cc8b5529d5c062821941fdff5407d22699e919b
-lib/libGbtsTask.so|505b4117eb7c8aa28616dadd8ee12d8a81df1c3b
-lib/libgocdfu.so|bf58e776961783421d789d97fd1b4f221f6656ca
+bin/blink131
+bin/brlinkd
+res/bluetooth/libbt_platform.so
+res/bluetooth/libbrlink.so
+bin/gocsdk
+bin/gocsdk2
+bin/gocsdk5
+bin/gocsdk7
+lib/libGbtsTask.so
+lib/libgocdfu.so
 
 # Boot / MCU / parameter daemons
 # bootwatcher (class core, init.syu.rc on init); sqlwarn (exec on boot_completed -c/-d, on sys.fyt.setparama, sys.lsec.infoset;
 # writes /sys/fytver/*, reads fytdata; seclabel u:r:sqlwarn:s0); sqlactive (class main, root, activation: /sdcard/activecode.txt,
 # fytdata, USB-key HID); mcu_command (reads ro.fyt.platform; MCU helper); lsecuinput (TTY -> uinput keys, only if sys.lsec.tty_input=true;
 # not set on this unit); fytadbon/off.sh (USB host<->device switch); getserialno (mmc CID, inferred FYT helper).
-bin/bootwatcher|6b88120f69c7c9208cb3c89a1a071aeaa55a59c6
-bin/sqlwarn|5c1d4438cba2848d4bdb19d881d850277c798487
-bin/sqlactive|be056b939cc4799a17bfe9871f539569335f78d2
-bin/mcu_command|1f3c823f75eaae7cd0220139083b3f9bef61d93e
-bin/lsecuinput|56f36cd60732f68a64fb085171c00fc2c02c62ae
-bin/fytadbon.sh|dc06ade2cb8c890b6c58fb14fa3358445a3609b8
-bin/fytadboff.sh|89a4c79561be48f165eb8eb8de2c71b5804eb207
-bin/getserialno|e5669ffd7791fb0f81967c41f137608455dfc11e
+bin/bootwatcher
+bin/sqlwarn
+bin/sqlactive
+bin/mcu_command
+bin/lsecuinput
+bin/fytadbon.sh
+bin/fytadboff.sh
+bin/getserialno
 
 # Camera: fast reverse / DVR
 # nativecamera = "lsec fast Backcar" (init.syu.rc, disabled, started by FYT; HIDL camera client). libfytcamera = JNI for
 # com.syu camera apps (public.libraries #lsec). librain_uvc = FYT USB DVR (UVC) JNI. libCamdrv24 (camera NDK reader, inferred DVR).
 # switchtocam: 2014-era tool using libusb (legacy, optional).
-lib/libfytcamera.so|b36c0031477a5ea88c4e6687bc40edbc14eb91ca
-lib64/libfytcamera.so|be0b91c7bdfe18a69ede65340a95c14a34a3e094
-bin/nativecamera|14194276642851717d92f0f056e98aac4a7178c4
-lib/librain_uvc.so|a3b26f1ce614192eab89fd61266e4663c0c1088c
-lib64/librain_uvc.so|549af80bbc45126d20d4e5b8b5d712ad3aca04a8
-lib/libCamdrv24.so|eb5cf504d98c113fec6b7e2795a0907dae5add4f
-lib64/libCamdrv24.so|4d371162595bd90268c98191e8bc81584202e481
-bin/switchtocam|7e0efcbc4a4345a6f4b74289d71a1507fd25fb08
+lib/libfytcamera.so
+lib64/libfytcamera.so
+bin/nativecamera
+lib/librain_uvc.so
+lib64/librain_uvc.so
+lib/libCamdrv24.so
+lib64/libCamdrv24.so
+bin/switchtocam
 
 # Input / media assets
 # Vendor_0088_Product_0099 key layout maps FYT remote/panel keys incl. SQL_BUTTON_KEY_FIVE (key 234, needs a framework keycode).
-usr/keylayout/Vendor_0088_Product_0099_Version_0001.kl|8618af7771c39f26e4a53505a46b235277c05445
-media/audio/ringtones/fyt.ogg|9f4cec96f47c25ebac482b9f1cd06047505b5a37
-media/updateanimation.zip|5396978f65bc6ecd741f97f5544ac98c99f58cd2
+usr/keylayout/Vendor_0088_Product_0099_Version_0001.kl
+media/audio/ringtones/fyt.ogg
+media/updateanimation.zip
 
 # OPTIONAL FYT system apps (factory test, USB-stick updater)
 # DeviceTest = factory test (calculator code), RKUpdateService = FYT/Rockchip-derived update service (running live as uid 1000).
@@ -150,4 +154,4 @@ media/updateanimation.zip|5396978f65bc6ecd741f97f5544ac98c99f58cd2
 # ro.control_privapp_permissions=enforce, so system_server would throw on every boot. Not needed.
 #-priv-app/DeviceTest/DeviceTest.apk;PRESIGNED|59fd56333b93d9aa1019f251026a33ab9ddce6cd
 #lib64/librkinfoDeviceTest.so|73fe46aa43e0a4ccac4c8a11c7e1a874b6539079
--app/RKUpdateService/RKUpdateService.apk;PRESIGNED|b8b26e8febc11f4d832c3fd825a02034d24c27c4
+-app/RKUpdateService/RKUpdateService.apk;PRESIGNED

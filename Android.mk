@@ -8,6 +8,8 @@ LOCAL_PATH := $(call my-dir)
 
 ifeq ($(TARGET_DEVICE),ums512_1h10)
 
+include $(LOCAL_PATH)/fyt-unit.mk
+
 # -----------------------------------------------------------------------------
 # elable: FYT logical partition inside super (group_unisoc, 52436992 B; OPL, LPD). Android 10 has no
 # build knob for an extra logical partition, so the stock image travels as a "radio" file:
@@ -15,7 +17,7 @@ ifeq ($(TARGET_DEVICE),ums512_1h10)
 # releasetools.py picks it up and writes it to super like the stock OTA does.
 # -----------------------------------------------------------------------------
 # The image is in the vendor repo; add-radio-file takes a path relative to LOCAL_PATH.
-$(call add-radio-file,../../../vendor/fyt/ums512_1h10/prebuilt/elable.img)
+$(call add-radio-file,../../../$(FYT_PREBUILT_PATH)/elable.img)
 
 # -----------------------------------------------------------------------------
 # /system symlinks present in stock system.img (device/fyt/ums512_1h10/proprietary-files.txt header;
@@ -61,8 +63,6 @@ include $(BUILD_PHONY_PACKAGE)
 # Recents). Fetched by prebuilt/fetch-librehu.sh; privileged permissions in
 # configs/privapp-permissions-librehu.xml.
 # -----------------------------------------------------------------------------
--include $(LOCAL_PATH)/fyt-config.local.mk
-include $(LOCAL_PATH)/fyt-config.mk
 
 ifeq ($(FYT_LAUNCHER),librehu)
 include $(CLEAR_VARS)

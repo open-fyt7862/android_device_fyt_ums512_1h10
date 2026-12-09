@@ -8,7 +8,10 @@ set -uo pipefail
 TOP=~/android/lineage
 P=$TOP/out/target/product/ums512_1h10
 DT=$TOP/device/fyt/ums512_1h10
-VP=$TOP/vendor/fyt/ums512_1h10/prebuilt   # stock kernel, DTB, vendor.img (vendor repo)
+# Unit: FYT_UNIT from the environment, else from fyt-config.local.mk, else the default in fyt-config.mk.
+UNIT=${FYT_UNIT:-$(sed -nE 's/^FYT_UNIT[[:space:]]*:?=[[:space:]]*//p' "$DT/fyt-config.local.mk" 2>/dev/null | tail -1)}
+UNIT=${UNIT:-$(sed -nE 's/^FYT_UNIT[[:space:]]*\?=[[:space:]]*//p' "$DT/fyt-config.mk" | tail -1)}
+VP=$TOP/vendor/fyt/ums512_1h10/units/$UNIT/prebuilt   # the unit's stock kernel, DTB, vendor.img (vendor repo)
 OTA=${1:-$P/fyt-lineage-ota.zip}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
@@ -79,7 +82,7 @@ if [ -f "$W/rd/init" ]; then
 else
   fail "no /init in the boot ramdisk"
 fi
-# Every carried FYT file must be in the image byte-for-byte as pinned in proprietary-files.txt. This
+# Every carried FYT file must be in the image byte-for-byte as pinned in units/<unit>/proprietary-files.txt. This
 # catches an AOSP/LineageOS module replacing a blob at the same path (libusb, libfmjni) and files left
 # in out/ by an earlier build (2026-12-09: DeviceTest and an old libfmjni survived until installclean).
 TFS=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files-*/SYSTEM 2>/dev/null | head -1)
@@ -94,7 +97,7 @@ if [ -n "$TFS" ]; then
     if [ ! -f "$f" ]; then echo "        missing: $dest"; bad=$((bad + 1)); continue; fi
     got=$(sha1sum "$f" | cut -d' ' -f1)
     [ "$got" = "$pin" ] || { echo "        sha1 differs: $dest"; bad=$((bad + 1)); }
-  done < "$DT/proprietary-files.txt"
+  done < "$DT/units/$UNIT/proprietary-files.txt"
   [ "$bad" -eq 0 ] && pass "all $n pinned FYT files are in the image unchanged" || fail "$bad of $n pinned FYT files missing or changed (above)"
 else
   fail "no extracted target-files SYSTEM dir to check the FYT files against"

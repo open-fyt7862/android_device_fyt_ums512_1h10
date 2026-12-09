@@ -95,12 +95,12 @@ def FullOTA_GetBlockDifferences(info):
     if path is None:
       raise RuntimeError(
           "%s image missing from target-files (looked for %s); run "
-          "vendor/fyt/ums512_1h10/prebuilt/fetch-images.sh" % (name, ", ".join(candidates)))
+          "vendor/fyt/ums512_1h10/prebuilt/fetch-images.sh --unit <your unit>" % (name, ", ".join(candidates)))
     size = os.path.getsize(path)
     if size % 4096:
       raise RuntimeError("%s is not 4 KiB aligned (%d bytes)" % (path, size))
     if size != stock_size:
-      logger.warning("%s is %d bytes, stock 35420 is %d", name, size, stock_size)
+      logger.warning("%s is %d bytes; the Joying 35420 image is %d (fine for another unit)", name, size, stock_size)
 
     # Must happen before BlockDifference(): it decides map_partition() vs a by-name path from
     # dynamic_partition_list.

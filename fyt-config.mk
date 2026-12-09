@@ -13,6 +13,10 @@
 #
 # Read by BoardConfig.mk, device.mk and Android.mk (each includes it), so it may only set FYT_* variables.
 
+# Which head unit to build for: a folder under units/ (unit.mk, pinned blobs, props) with its stock binaries in
+# vendor/fyt/ums512_1h10/units/<unit>/. See README.md "Porting to another FYT 6315 unit".
+FYT_UNIT ?= joying-jy-tq160n4g-1
+
 # true: ADB enabled at boot and Wi-Fi ADB on port 5555 (system-dev.prop). For development only.
 FYT_DEV_ACCESS ?= false
 

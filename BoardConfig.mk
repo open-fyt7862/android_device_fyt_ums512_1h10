@@ -18,6 +18,9 @@
 
 DEVICE_PATH := device/fyt/ums512_1h10
 
+# Build options and the selected unit (FYT_UNIT, units/<unit>/unit.mk).
+include $(DEVICE_PATH)/fyt-unit.mk
+
 # -----------------------------------------------------------------------------
 # Architecture (R07: 6x Cortex-A55 + 2x Cortex-A75, ARMv8.2; R07 BoardConfig values)
 # -----------------------------------------------------------------------------
@@ -49,14 +52,14 @@ TARGET_NO_BOOTLOADER := true
 TARGET_OTA_ASSERT_DEVICE := ums512_1h10
 
 # vendor build.prop ro.sf.lcd_density=160; panel 1280x720 (R07)
-TARGET_SCREEN_DENSITY := 160
+TARGET_SCREEN_DENSITY := $(FYT_UNIT_DENSITY)
 
 # -----------------------------------------------------------------------------
 # Kernel: STOCK kernel #428 + STOCK DTB, both taken from the stock boot.img (vendor repo prebuilt/README.md).
 # No kernel source exists (R07, docs:porting/overview-kernel-4.14.md); socko modules are MODVERSIONS-bound to it.
 # -----------------------------------------------------------------------------
-# Stock binaries come from the vendor repo (android_vendor_fyt_ums512_1h10, prebuilt/).
-FYT_PREBUILT_PATH := vendor/fyt/ums512_1h10/prebuilt
+# Stock binaries come from the vendor repo: vendor/fyt/ums512_1h10/units/$(FYT_UNIT)/prebuilt (FYT_PREBUILT_PATH,
+# set in fyt-unit.mk).
 TARGET_PREBUILT_KERNEL := $(FYT_PREBUILT_PATH)/kernel
 # raw arm64 Image ("ARMd" magic), not gzip
 BOARD_KERNEL_IMAGE_NAME := Image
@@ -71,7 +74,7 @@ BOARD_PREBUILT_DTBIMAGE_DIR := $(FYT_PREBUILT_PATH)/dtb
 # and recovery (BOARD_INCLUDE_RECOVERY_DTBO) carry the same bytes the unit already has.
 BOARD_PREBUILT_DTBOIMAGE := $(FYT_PREBUILT_PATH)/dtbo.img
 # dtbo = 16384 sectors (SZ)
-BOARD_DTBOIMG_PARTITION_SIZE := 8388608
+BOARD_DTBOIMG_PARTITION_SIZE := $(FYT_UNIT_DTBO_SIZE)
 BOARD_INCLUDE_RECOVERY_DTBO := true
 
 # Boot image header v2 identical to stock (R07, re-read from
@@ -111,11 +114,11 @@ BOARD_KERNEL_CMDLINE := console=ttyS1,115200n8
 # 64 * pagesize
 BOARD_FLASH_BLOCK_SIZE := 131072
 # boot     = 71680 sectors (35 MiB)
-BOARD_BOOTIMAGE_PARTITION_SIZE := 36700160
+BOARD_BOOTIMAGE_PARTITION_SIZE := $(FYT_UNIT_BOOT_SIZE)
 # recovery = 81920 sectors (40 MiB)
-BOARD_RECOVERYIMAGE_PARTITION_SIZE := 41943040
+BOARD_RECOVERYIMAGE_PARTITION_SIZE := $(FYT_UNIT_RECOVERY_SIZE)
 # cache    = 307200 sectors (150 MiB)
-BOARD_CACHEIMAGE_PARTITION_SIZE := 157286400
+BOARD_CACHEIMAGE_PARTITION_SIZE := $(FYT_UNIT_CACHE_SIZE)
 BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 # /metadata first_stage_mount (stock fstab)
 BOARD_USES_METADATA_PARTITION := true
@@ -154,13 +157,13 @@ BOARD_ROOT_EXTRA_FOLDERS := elable fem lsecfs
 #      OTA's dynamic partition list and returns BlockDifferences for both from FullOTA_GetBlockDifferences,
 #      so the op list re-creates all four partitions in group_unisoc like the stock OTA does.
 # -----------------------------------------------------------------------------
-BOARD_SUPER_PARTITION_SIZE := 4299161600
+BOARD_SUPER_PARTITION_SIZE := $(FYT_UNIT_SUPER_SIZE)
 BOARD_SUPER_PARTITION_GROUPS := group_unisoc
-BOARD_GROUP_UNISOC_SIZE := 4299161600
+BOARD_GROUP_UNISOC_SIZE := $(FYT_UNIT_SUPER_SIZE)
 BOARD_GROUP_UNISOC_PARTITION_LIST := system vendor product
 # The build only sums system+vendor+product; keep 1 MiB (lp metadata, first extent at sector 2048 per LPD)
 # plus the 52436992 B elable out of the budget: 4299161600 - 1048576 - 52436992.
-BOARD_SUPER_PARTITION_ERROR_LIMIT := 4245676032
+BOARD_SUPER_PARTITION_ERROR_LIMIT := $(shell expr $(FYT_UNIT_SUPER_SIZE) - 1048576 - $(FYT_UNIT_ELABLE_SIZE))
 
 # Vendor: stock 35420 vendor.img, kept bit-identical. Raw ext4, 352792576 B.
 BOARD_PREBUILT_VENDORIMAGE := $(FYT_PREBUILT_PATH)/vendor.img
@@ -203,10 +206,9 @@ BOARD_VNDK_VERSION := current
 # device props live in system.prop (installed into /system/build.prop).
 # -----------------------------------------------------------------------------
 TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system.prop
+TARGET_SYSTEM_PROP += $(FYT_UNIT_DIR)/system.prop
 
 # Developer access (ADB at boot + Wi-Fi ADB on 5555): off by default, see fyt-config.mk.
--include $(DEVICE_PATH)/fyt-config.local.mk
-include $(DEVICE_PATH)/fyt-config.mk
 ifeq ($(FYT_DEV_ACCESS),true)
 TARGET_SYSTEM_PROP += $(DEVICE_PATH)/system-dev.prop
 endif
