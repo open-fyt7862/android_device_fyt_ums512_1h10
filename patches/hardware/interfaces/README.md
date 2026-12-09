@@ -15,7 +15,7 @@ Apply in order to `hardware/interfaces` at exactly
 From the Android source root, validate and stage all pinned patches with:
 
 ```sh
-device/fyt/ums512_1h10/patches/apply.sh
+device/fyt/ums512_1h10/patches/apply.sh "$PWD"
 ```
 
 The script checks each input repository's exact HEAD before applying patches. The full Android
