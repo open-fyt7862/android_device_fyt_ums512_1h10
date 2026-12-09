@@ -12,15 +12,12 @@ Apply in order to `hardware/interfaces` at exactly
 3. `0003` publishes the Bluetooth-audio provider as frozen V4, the highest version accepted by the
    bp1a release matrices when unfrozen AIDL is disabled.
 
-Validation on the Linux/Android tree:
+From the Android source root, validate and stage all pinned patches with:
 
 ```sh
-git -C hardware/interfaces apply --check \
-  "$PROJECT/kernel-5.15/android/patches/hardware/interfaces/0001-audio-allow-fyt-primary-subclass.patch" \
-  "$PROJECT/kernel-5.15/android/patches/hardware/interfaces/0002-audio-apex-keep-effect-only.patch" \
-  "$PROJECT/kernel-5.15/android/patches/hardware/interfaces/0003-bluetooth-audio-frozen-v4.patch"
+device/fyt/ums512_1h10/patches/apply.sh
 ```
 
-The full Android prepare step must apply the patches and verify the resulting
-`hardware/interfaces` HEAD against a recorded value before any image is built. No patch is applied
-implicitly from this repository on macOS.
+The script checks each input repository's exact HEAD before applying patches. The full Android
+prepare step must apply the staged patches and record the resulting repository heads before any
+image is built. No patch is applied implicitly from this repository on macOS.
