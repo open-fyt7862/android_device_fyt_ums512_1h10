@@ -83,8 +83,9 @@ build guides for the host setup.
    always in `out/target/product/ums512_1h10/`.
 
    [`tools/build-host/build.sh`](tools/build-host/build.sh) then re-makes the OTA without LineageOS's backuptool
-   step, which FYT recovery doesn't need. `tools/build-host/` is the author's Windows + WSL setup; read the
-   scripts before reusing them.
+   step, which FYT recovery doesn't need. Both `tools/build-host/` scripts run on any Linux build host:
+   `LINEAGE_TOP` sets the tree (default `~/android/lineage`); `build.sh` also takes `FYT_LUNCH`, `FYT_JOBS`
+   (default 8) and `FYT_BUILD_LOG` (default `~/android/build.log`).
 
 ## Flashing
 

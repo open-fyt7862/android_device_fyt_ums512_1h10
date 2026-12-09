@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
-# Build LineageOS 17.1 for ums512_1h10 (full OTA zip via mka bacon). Runs inside lineage-build.
-# Start it from a terminal on the PC (SSH sessions kill long WSL jobs):
-#   wsl -d lineage-build -u angelo -- /home/angelo/bin/lineage-build
-# Log: ~/android/build.log
+# Build LineageOS 17.1 for ums512_1h10 (full OTA zip via mka bacon) on a Linux build host.
+# Usage: run from anywhere, e.g. bash tools/build-host/build.sh
+#   LINEAGE_TOP   source tree (default ~/android/lineage)
+#   FYT_LUNCH     lunch target (default lineage_joying_jy_tq160n4g_1-userdebug)
+#   FYT_JOBS      parallel jobs for mka (default 8)
+#   FYT_BUILD_LOG log file, appended to (default ~/android/build.log)
+# Output goes only to the log. The build takes hours: run it where a closed session won't kill it
+# (tmux, screen, nohup).
 set -uo pipefail
-source ~/.profile
-cd ~/android/lineage
+[ -f ~/.profile ] && source ~/.profile
+TOP=${LINEAGE_TOP:-$HOME/android/lineage}
+LOG=${FYT_BUILD_LOG:-$HOME/android/build.log}
+JOBS=${FYT_JOBS:-8}
+mkdir -p "$(dirname "$LOG")"
+cd "$TOP" || { echo "no LineageOS tree at $TOP (set LINEAGE_TOP)" >&2; exit 1; }
 {
-  echo "== build start $(date)"
+  echo "== build start $(date) in $TOP"
   set +u  # envsetup.sh and lunch use unset variables
 source build/envsetup.sh
   # Lunch target: lineage_<unit>-userdebug (units/<unit>/ in the device repo).
   lunch "${FYT_LUNCH:-lineage_joying_jy_tq160n4g_1-userdebug}"
   P=out/target/product/ums512_1h10
   mkdir -p $P && touch $P/.fyt-build-start  # target-files must be newer than this to be used below
-  mka bacon -j8  # 16 GB WSL limit; raise once .wslconfig allows more RAM
+  mka bacon -j"$JOBS"  # lower FYT_JOBS on hosts with little RAM (about 2 GB per job)
   rc=$?
   echo "== build end $(date) rc=$rc"
   ls -la out/target/product/ums512_1h10/*.zip 2>/dev/null
@@ -44,4 +52,4 @@ source build/envsetup.sh
   else
     echo "== fyt ota SKIPPED: no target-files zip from this run"
   fi
-} >>~/android/build.log 2>&1
+} >>"$LOG" 2>&1

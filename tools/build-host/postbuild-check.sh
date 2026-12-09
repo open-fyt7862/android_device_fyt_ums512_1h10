@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Read-only checks on a finished build, before anything goes on a USB stick.
 # Collects the "after the build" checks from the 2026-12-08 reviews.
-# Runs inside the lineage-build WSL distro:
-#   wsl -d lineage-build -u angelo -- bash /mnt/d/android-build/xfer/postbuild-check.sh
+# Usage: bash tools/build-host/postbuild-check.sh [ota.zip]
+#   LINEAGE_TOP  source tree (default ~/android/lineage); FYT_UNIT  unit to check (default: from the build)
 # Prints PASS / FAIL / INFO per check and a summary. Changes nothing in the tree.
 set -uo pipefail
-TOP=~/android/lineage
+TOP=${LINEAGE_TOP:-$HOME/android/lineage}
 P=$TOP/out/target/product/ums512_1h10
 DT=$TOP/device/fyt/ums512_1h10
 # Unit: FYT_UNIT from the environment, else the lunch target (TARGET_PRODUCT), else the built product
