@@ -245,5 +245,6 @@ include $(FYT_COMMON_PATH)/BoardConfig.fyt.mk
 # stock copy (the one carlink was linked against) wins as the later rule.
 BUILD_BROKEN_DUP_RULES := true
 
-# Proprietary board config written by setup-makefiles.sh (may be empty).
--include vendor/fyt/ums512_1h10/BoardConfigVendor.mk
+# Proprietary board config written by setup-makefiles.sh (may be empty). Only the lunch unit's copy is read
+# (FYT_UNIT_VENDOR_DIR from fyt-unit.mk), so it needs no guard of its own.
+-include $(FYT_UNIT_VENDOR_DIR)/BoardConfigVendor.mk

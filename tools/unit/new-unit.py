@@ -153,6 +153,40 @@ def pin_list(system_img, out):
     return missing
 
 
+HEADER = "#\n# Copyright (C) 2026 The LineageOS Project\n#\n# SPDX-License-Identifier: Apache-2.0\n#\n"
+
+
+def device_mk(unit):
+    """units/<unit>/device.mk draft."""
+    return HEADER + (
+        "# Product files specific to unit %(u)s (drafted by tools/unit/new-unit.py).\n\n"
+        "PRODUCT_COPY_FILES += \\\n"
+        "    $(FYT_UNIT_DIR)/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl\n\n"
+        "# This unit's FYT blobs (vendor repo, units/%(u)s/).\n"
+        "$(call inherit-product, $(FYT_UNIT_VENDOR_DIR)/ums512_1h10-vendor.mk)\n") % dict(u=unit)
+
+
+def lineage_mk(unit):
+    """units/<unit>/lineage_<unit>.mk draft (the lunch target)."""
+    return HEADER + (
+        "# Lunch target for unit %(u)s: lunch lineage_%(u)s-userdebug\n\n"
+        "# 64-bit primary + 32-bit secondary zygote: com.syu.* apps run in the 32-bit zygote.\n"
+        "$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)\n"
+        "$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)\n\n"
+        "$(call inherit-product, device/fyt/ums512_1h10/common/common.mk)\n"
+        "$(call inherit-product, device/fyt/ums512_1h10/units/%(u)s/device.mk)\n\n"
+        "$(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)\n\n"
+        "PRODUCT_NAME := lineage_%(u)s\n"
+        "# Must stay ums512_1h10: FYT recovery only installs packages with pre-device=ums512_1h10.\n"
+        "PRODUCT_DEVICE := ums512_1h10\n"
+        "include device/fyt/ums512_1h10/common/fyt-unit.mk\n"
+        "PRODUCT_BRAND := $(FYT_UNIT_PRODUCT_BRAND)\n"
+        "PRODUCT_MODEL := $(FYT_UNIT_PRODUCT_MODEL)\n"
+        "PRODUCT_MANUFACTURER := $(FYT_UNIT_PRODUCT_MANUFACTURER)\n\n"
+        "PRODUCT_GMS_CLIENTID_BASE := android-sprd\n"
+        "PRODUCT_CHARACTERISTICS := default\n") % dict(u=unit)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("package")
@@ -243,30 +277,8 @@ FYT_UNIT_PRODUCT_MANUFACTURER := %(manu)s
 """ % dict(u=a.unit, fw=fw, build=build, fwsha=sha(a.package, "sha256"), density=density, dpi=dpi, group=group,
            elable=size("elable"), brand=prop(sysprop, "ro.product.system.brand"),
            model=prop(sysprop, "ro.product.system.model"), manu=prop(sysprop, "ro.product.system.manufacturer")))
-        header = "#\n# Copyright (C) 2026 The LineageOS Project\n#\n# SPDX-License-Identifier: Apache-2.0\n#\n"
-        open(os.path.join(dunit, "device.mk"), "w").write(header + (
-            "# Product files specific to unit %(u)s (drafted by tools/unit/new-unit.py).\n\n"
-            "PRODUCT_COPY_FILES += \\\n"
-            "    $(FYT_UNIT_DIR)/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl\n\n"
-            "# This unit's FYT blobs (vendor repo, units/%(u)s/).\n"
-            "$(call inherit-product, $(FYT_UNIT_VENDOR_DIR)/ums512_1h10-vendor.mk)\n") % dict(u=a.unit))
-        open(os.path.join(dunit, "lineage_%s.mk" % a.unit), "w").write(header + (
-            "# Lunch target for unit %(u)s: lunch lineage_%(u)s-userdebug\n\n"
-            "# 64-bit primary + 32-bit secondary zygote: com.syu.* apps run in the 32-bit zygote.\n"
-            "$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)\n"
-            "$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)\n\n"
-            "$(call inherit-product, device/fyt/ums512_1h10/common/common.mk)\n"
-            "$(call inherit-product, device/fyt/ums512_1h10/units/%(u)s/device.mk)\n\n"
-            "$(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)\n\n"
-            "PRODUCT_NAME := lineage_%(u)s\n"
-            "# Must stay ums512_1h10: FYT recovery only installs packages with pre-device=ums512_1h10.\n"
-            "PRODUCT_DEVICE := ums512_1h10\n"
-            "include device/fyt/ums512_1h10/common/fyt-unit.mk\n"
-            "PRODUCT_BRAND := $(FYT_UNIT_PRODUCT_BRAND)\n"
-            "PRODUCT_MODEL := $(FYT_UNIT_PRODUCT_MODEL)\n"
-            "PRODUCT_MANUFACTURER := $(FYT_UNIT_PRODUCT_MANUFACTURER)\n\n"
-            "PRODUCT_GMS_CLIENTID_BASE := android-sprd\n"
-            "PRODUCT_CHARACTERISTICS := default\n") % dict(u=a.unit))
+        open(os.path.join(dunit, "device.mk"), "w").write(device_mk(a.unit))
+        open(os.path.join(dunit, "lineage_%s.mk" % a.unit), "w").write(lineage_mk(a.unit))
         open(os.path.join(dunit, "system.prop"), "w").write(
             "# Unit props for %s. Fill every TODO before check-unit.py will accept this unit.\n"
             "# TODO: bezel overscan as left,top,right,bottom; use 0,0,0,0 when none.\n"

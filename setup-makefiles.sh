@@ -48,7 +48,7 @@ fyt_unit_outdir() {
     export ANDROIDMK="${LINEAGE_ROOT}/${OUTDIR}/Android.mk"
     export BOARDMK="${LINEAGE_ROOT}/${OUTDIR}/BoardConfigVendor.mk"
 }
-UNIT=$(fyt_default_unit)
+UNIT=$(fyt_default_unit || true)  # empty with several units and no lunch: --unit decides
 [ "${1:-}" = "--unit" ] && UNIT="${2}"
 LIST="${MY_DIR}/units/${UNIT}/proprietary-files.txt"
 [ -f "${LIST}" ] || { echo "no unit ${UNIT} (missing ${LIST})"; exit 1; }
@@ -66,5 +66,19 @@ write_makefiles "${LIST}" true
 # Finish
 write_footers
 
+# Edit a generated file in place (plain sed + mv: works with GNU and BSD sed).
+fyt_sed_inplace() {
+    sed "${1}" "${2}" > "${2}.fyt-tmp" && mv "${2}.fyt-tmp" "${2}"
+}
+
 # write_headers names the Soong namespace vendor/<vendor>/<device>; the unit's Android.bp is one level down.
-sed -i "s#^    vendor/${VENDOR}/${DEVICE}\$#    ${OUTDIR}#" "${PRODUCTMK}"
+fyt_sed_inplace "s#^    vendor/${VENDOR}/${DEVICE}\$#    ${OUTDIR}#" "${PRODUCTMK}"
+
+# write_headers guards Android.mk with TARGET_DEVICE, which every unit shares (ums512_1h10), so with two units
+# both Android.mk files would define the same modules. Guard by the unit's lunch product instead.
+FYT_MK_GUARD="ifeq (\$(TARGET_PRODUCT),lineage_${UNIT})"
+fyt_sed_inplace "s#^ifeq (\$(TARGET_DEVICE),${DEVICE})\$#${FYT_MK_GUARD}#" "${ANDROIDMK}"
+if grep -q 'TARGET_DEVICE' "${ANDROIDMK}" || [ "$(grep -cxF "${FYT_MK_GUARD}" "${ANDROIDMK}")" != 1 ]; then
+    echo "setup-makefiles: ${ANDROIDMK} must have exactly one '${FYT_MK_GUARD}' guard and no TARGET_DEVICE guard"
+    exit 1
+fi

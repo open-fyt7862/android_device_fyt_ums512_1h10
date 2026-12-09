@@ -5,7 +5,8 @@
 
 usage: check-unit.py [--require-images] [<unit> ...]   (default: every folder under units/)
 
-- device and vendor `units/<unit>/` folders must form a matched pair;
+- device and vendor `units/<unit>/` folders must form a matched pair; the vendor Android.mk is guarded by
+  ifeq ($(TARGET_PRODUCT),lineage_<unit>) (every unit shares TARGET_DEVICE ums512_1h10);
 - units/<unit>/proprietary-files.txt has exactly the template's entries (same order), each with a sha1 pin;
   An entry may be commented out ("# missing in this firmware: ...") when the template line is marked optional.
 - BoardConfig.mk sets every required FYT_UNIT_* variable (no empty values);
@@ -77,6 +78,11 @@ def vendor_root():
     return next((path for path in VENDOR_CANDIDATES if os.path.isdir(path)), None)
 
 
+def android_mk_guard(unit):
+    """The guard setup-makefiles.sh writes around a unit's vendor Android.mk."""
+    return "ifeq ($(TARGET_PRODUCT),lineage_%s)" % unit
+
+
 def check_vendor(unit, require_images, values):
     problems = []
     root = vendor_root()
@@ -87,6 +93,13 @@ def check_vendor(unit, require_images, values):
                  "proprietary", "prebuilt/SHA256SUMS", "prebuilt/release.txt", "PROVENANCE.json"):
         if not os.path.exists(os.path.join(directory, name)):
             problems.append("vendor unit missing " + name)
+    android_mk = os.path.join(directory, "Android.mk")
+    if os.path.isfile(android_mk):
+        # Every unit shares TARGET_DEVICE, so the Make modules must be guarded by the unit's lunch product.
+        lines = read_text(android_mk).splitlines()
+        if lines.count(android_mk_guard(unit)) != 1 or any("TARGET_DEVICE" in line for line in lines):
+            problems.append("vendor Android.mk must be guarded by exactly one '%s' (run setup-makefiles.sh)"
+                            % android_mk_guard(unit))
     sums = os.path.join(directory, "prebuilt", "SHA256SUMS")
     if os.path.isfile(sums):
         expected = {}

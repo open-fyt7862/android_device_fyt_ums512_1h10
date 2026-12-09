@@ -52,7 +52,7 @@ fyt_unit_outdir() {
     export ANDROIDMK="${LINEAGE_ROOT}/${OUTDIR}/Android.mk"
     export BOARDMK="${LINEAGE_ROOT}/${OUTDIR}/BoardConfigVendor.mk"
 }
-UNIT=$(fyt_default_unit)
+UNIT=$(fyt_default_unit || true)  # empty with several units and no lunch: --unit decides
 
 # Default to sanitizing the vendor folder before extraction
 CLEAN_VENDOR=true
