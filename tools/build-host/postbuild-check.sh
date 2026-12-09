@@ -140,7 +140,7 @@ for app in AudioFX Camera2 TrebuchetQuickStep; do
   ls -d "$P"/system/app/$app "$P"/system/priv-app/$app "$P"/product/app/$app "$P"/product/priv-app/$app 2>/dev/null | grep -q . \
     && info "$app is in the image (not listed in FYT_REMOVE_LINEAGE_APPS?)" || pass "$app not in the image"
 done
-ls "$P"/product/overlay/FytSettingsLabelOverlay*/*.apk "$P"/product/overlay/FytSettingsLabelOverlay.apk 2>/dev/null | grep -q . \
+[ -f "$P/product/overlay/FytSettingsLabelOverlay.apk" ] \
   && pass "FYT Settings label overlay installed" || info "FYT Settings label overlay not installed (FYT_RENAME_FYT_SETTINGS=false?)"
 grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled.txt" && info "apps-disabled.txt turns off com.syu.gallery" || true
 # Build 5: wired CarPlay usb0 policy rules.
