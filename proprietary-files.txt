@@ -3,7 +3,7 @@
 # checked by tools/unit/check-unit.py: same entries as this file, apart from lines marked "# optional").
 # Format: [-]src[:dst][;ARGS]  ("-" = packaged module, e.g. an APK). Lines starting with # are comments.
 
-# Device: Joying JY-TQ160N4G-1 / FYT 6315 / Unisoc UMS512 (ums512_1h10), LineageOS 17.1 system replacement.
+# FYT 6315 / Unisoc UMS512 (ums512_1h10) shared blob template. Unit folders pin exact bytes.
 # Format: LineageOS extract-utils, paths relative to /system, "|sha1" pins the stock blob.
 # Vendor, /oem (FYT apps), socko and kernel are kept as stock images and are NOT listed here.
 # Every entry was checked for DT_NEEDED: all non-AOSP dependencies are themselves listed; remaining deps are

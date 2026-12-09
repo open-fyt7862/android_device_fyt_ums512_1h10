@@ -102,8 +102,8 @@ LineageOS OTA into a stick folder. It swaps in FYT's official `update-binary` fr
 re-signs the package with your key, and refuses a package that writes anything other than `boot` and `super`.
 
 - **First install:** a stick with `updatecfg.txt`, so recovery wipes `/data`. Stock app data doesn't boot on LineageOS.
-- **Updates:** `build_sticks.py lineage --no-wipe` keeps `/data`.
-- **Back to stock:** `build_sticks.py restore` builds a stick from the official package. It writes only `boot` and
+- **Updates:** `build_sticks.py lineage --unit <brand-model> --no-wipe` keeps `/data`.
+- **Back to stock:** `build_sticks.py restore --unit <brand-model>` builds a stick from that unit's pinned official package. It writes only `boot` and
   `super`, never the bootloader chain or modems.
 - **Getting into recovery:** a stick is read only when the unit boots into recovery. On this unit the side POWER
   key mutes, so there is no power menu. Use `adb shell svc power reboot recovery`, which needs ADB: build with

@@ -3,23 +3,34 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check a unit folder against the template.
 
-usage: check-unit.py [<unit> ...]   (default: every folder under units/)
+usage: check-unit.py [--require-images] [<unit> ...]   (default: every folder under units/)
 
-- units/<unit>/proprietary-files.txt has exactly the template's entries (same order), each with a sha1 pin.
+- device and vendor `units/<unit>/` folders must form a matched pair;
+- units/<unit>/proprietary-files.txt has exactly the template's entries (same order), each with a sha1 pin;
   An entry may be commented out ("# missing in this firmware: ...") when the template line is marked optional.
 - unit.mk sets every required FYT_UNIT_* variable (no empty values).
 Exit status 1 on any problem.
 """
-import os, re, sys
+import hashlib, json, os, re, sys
 
 DEV = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-REQUIRED = ("STOCK_BUILD PANEL DENSITY AAPT_PREF_CONFIG SUPER_SIZE ELABLE_SIZE BOOT_SIZE RECOVERY_SIZE "
-            "CACHE_SIZE DTBO_SIZE PRODUCT_BRAND PRODUCT_MODEL PRODUCT_MANUFACTURER").split()
+VENDOR_CANDIDATES = (
+    os.path.normpath(os.path.join(DEV, "../../../vendor/fyt/ums512_1h10")),
+    os.path.normpath(os.path.join(DEV, "../android_vendor_fyt_ums512_1h10")),
+)
+REQUIRED = ("STOCK_BUILD FIRMWARE FIRMWARE_SHA256 PANEL DENSITY AAPT_PREF_CONFIG SUPER_SIZE ELABLE_SIZE "
+            "BOOT_SIZE RECOVERY_SIZE CACHE_SIZE DTBO_SIZE PRODUCT_BRAND PRODUCT_MODEL PRODUCT_MANUFACTURER").split()
+NUMERIC = ("SUPER_SIZE ELABLE_SIZE BOOT_SIZE RECOVERY_SIZE CACHE_SIZE DTBO_SIZE").split()
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as source:
+        return source.read()
 
 
 def entries(path, pinned):
     out = []
-    for line in open(path).read().splitlines():
+    for line in read_text(path).splitlines():
         s = line.strip()
         m = re.match(r"^# missing in this firmware: (.*)$", s)
         if m:
@@ -39,7 +50,7 @@ def entries(path, pinned):
 def optional_specs(path):
     """Template lines preceded by a comment mentioning 'optional' in the same block."""
     opt, block = set(), False
-    for line in open(path).read().splitlines():
+    for line in read_text(path).splitlines():
         s = line.strip()
         if not s:
             block = False
@@ -50,7 +61,65 @@ def optional_specs(path):
     return opt
 
 
-def check(unit):
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def vendor_root():
+    return next((path for path in VENDOR_CANDIDATES if os.path.isdir(path)), None)
+
+
+def check_vendor(unit, require_images, values):
+    problems = []
+    root = vendor_root()
+    if root is None:
+        return ["matching vendor repository not found"]
+    directory = os.path.join(root, "units", unit)
+    for name in ("Android.bp", "Android.mk", "BoardConfigVendor.mk", "ums512_1h10-vendor.mk",
+                 "proprietary", "prebuilt/SHA256SUMS", "prebuilt/release.txt", "PROVENANCE.json"):
+        if not os.path.exists(os.path.join(directory, name)):
+            problems.append("vendor unit missing " + name)
+    sums = os.path.join(directory, "prebuilt", "SHA256SUMS")
+    if os.path.isfile(sums):
+        expected = {}
+        for line in read_text(sums).splitlines():
+            if line and not line.startswith("#"):
+                value, name = line.split(None, 1)
+                expected[name] = value
+        for name, value in expected.items():
+            path = os.path.join(directory, "prebuilt", name)
+            if not os.path.isfile(path):
+                if require_images:
+                    problems.append("vendor prebuilt missing " + name)
+            elif digest(path) != value:
+                problems.append("vendor prebuilt SHA-256 mismatch: " + name)
+    provenance_path = os.path.join(directory, "PROVENANCE.json")
+    if os.path.isfile(provenance_path):
+        try:
+            with open(provenance_path, encoding="utf-8") as source:
+                provenance = json.load(source)
+        except (OSError, ValueError) as error:
+            problems.append("vendor PROVENANCE.json is invalid: %s" % error)
+            provenance = {}
+        if provenance.get("unit") != unit:
+            problems.append("vendor provenance unit does not match " + unit)
+        if values.get("STOCK_BUILD") and str(provenance.get("stockBuild")) != values["STOCK_BUILD"]:
+            problems.append("vendor provenance stockBuild does not match unit.mk")
+        package = provenance.get("officialPackage", {})
+        if values.get("FIRMWARE_SHA256") and package.get("sha256") != values["FIRMWARE_SHA256"]:
+            problems.append("vendor provenance firmware SHA-256 does not match unit.mk")
+        images = provenance.get("images", {})
+        for name, value in expected.items() if 'expected' in locals() else ():
+            if images.get(name, {}).get("sha256") != value:
+                problems.append("vendor provenance image hash differs from SHA256SUMS: " + name)
+    return problems
+
+
+def check(unit, require_images=False):
     problems = []
     d = os.path.join(DEV, "units", unit)
     tmpl = [s for s, _ in entries(os.path.join(DEV, "proprietary-files.txt"), False)]
@@ -65,26 +134,49 @@ def check(unit):
             problems.append("required blob missing in this firmware: " + spec)
         elif pin == "":
             problems.append("no sha1 pin: " + spec)
-    mk = open(os.path.join(d, "unit.mk")).read()
+    mk = read_text(os.path.join(d, "unit.mk"))
+    values = {}
     for v in REQUIRED:
         m = re.search(r"^FYT_UNIT_%s\s*:?=[ \t]*(\S.*)?$" % v, mk, re.M)
         if not m or not m.group(1) or m.group(1).lstrip().startswith("#"):
             problems.append("unit.mk: FYT_UNIT_%s is not set" % v)
-    for f in ("system.prop", "goodix-ts.kl"):
-        if not os.path.exists(os.path.join(d, f)):
+        else:
+            values[v] = m.group(1).strip()
+    if values.get("FIRMWARE_SHA256") and not re.fullmatch(r"[0-9a-f]{64}", values["FIRMWARE_SHA256"]):
+        problems.append("unit.mk: FYT_UNIT_FIRMWARE_SHA256 must be 64 lower-case hex characters")
+    for v in NUMERIC:
+        if values.get(v) and not re.fullmatch(r"[1-9][0-9]*", values[v]):
+            problems.append("unit.mk: FYT_UNIT_%s must be a positive integer" % v)
+    for f in ("system.prop", "goodix-ts.kl", "apps-disabled.txt"):
+        path = os.path.join(d, f)
+        if not os.path.exists(path):
             problems.append("missing " + f)
+        elif "TODO" in read_text(path):
+            problems.append(f + ": unresolved TODO")
     sp = os.path.join(d, "system.prop")
-    if os.path.exists(sp) and not re.search(r"^ro\.fyt\.mcu_type=\d+$", open(sp).read(), re.M):
-        problems.append("system.prop: ro.fyt.mcu_type=<n> not set (com.syu.ms needs it)")
+    if os.path.exists(sp):
+        props = read_text(sp)
+        if not re.search(r"^ro\.fyt\.mcu_type=\d+$", props, re.M):
+            problems.append("system.prop: ro.fyt.mcu_type=<n> not set (com.syu.ms needs it)")
+        if not re.search(r"^ro\.fyt\.unit\.overscan=-?\d+,-?\d+,-?\d+,-?\d+$", props, re.M):
+            problems.append("system.prop: ro.fyt.unit.overscan=<l,t,r,b> not set")
+    problems.extend(check_vendor(unit, require_images, values))
     return problems
 
 
 def main():
-    units = sys.argv[1:] or sorted(u for u in os.listdir(os.path.join(DEV, "units"))
-                                   if os.path.exists(os.path.join(DEV, "units", u, "unit.mk")))
+    args = sys.argv[1:]
+    require_images = False
+    if "--require-images" in args:
+        args.remove("--require-images")
+        require_images = True
+    if any(arg.startswith("-") for arg in args):
+        sys.exit("usage: check-unit.py [--require-images] [<unit> ...]")
+    units = args or sorted(u for u in os.listdir(os.path.join(DEV, "units"))
+                           if os.path.exists(os.path.join(DEV, "units", u, "unit.mk")))
     bad = 0
     for u in units:
-        p = check(u)
+        p = check(u, require_images=require_images)
         print("%s: %s" % (u, "ok" if not p else "%d problem(s)" % len(p)))
         for x in p:
             print("  - " + x)

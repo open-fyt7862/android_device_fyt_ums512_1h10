@@ -17,7 +17,7 @@ Then run device/fyt/ums512_1h10/extract-files.sh --unit <unit> <vendor dir>/unit
 Linux only (reads ext4 images with debugfs from e2fsprogs). Needs the Python "brotli" module or the brotli
 command. Reads only the package you give it; writes only the two unit folders (never an existing one).
 """
-import argparse, hashlib, os, re, shutil, struct, subprocess, sys, tempfile, zipfile
+import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEV = os.path.normpath(os.path.join(HERE, "../.."))          # device/fyt/ums512_1h10
@@ -186,6 +186,24 @@ def main():
         print("images for build %s ->" % build, pre)
         sums = write_images(inner, pre)
         open(os.path.join(pre, "SHA256SUMS"), "w").write("\n".join(sums) + "\n")
+        images = {}
+        for line in sums:
+            value, name = line.split(None, 1)
+            images[name] = {"bytes": os.path.getsize(os.path.join(pre, name)), "sha256": value}
+        provenance = {
+            "schemaVersion": 1,
+            "unit": a.unit,
+            "board": "ums512_1h10",
+            "stockBuild": build,
+            "officialPackage": {"filename": os.path.basename(a.package),
+                                "sha256": sha(a.package, "sha256"), "preDevice": "ums512_1h10"},
+            "release": {"tag": None},
+            "images": images,
+            "notes": "Drafted from the named official firmware package; set the release tag before promotion.",
+        }
+        with open(os.path.join(vunit, "PROVENANCE.json"), "w") as output:
+            json.dump(provenance, output, indent=2, sort_keys=True)
+            output.write("\n")
         os.makedirs(dunit)
         system_img = os.path.join(pre, "system.img")
         missing = pin_list(system_img, os.path.join(dunit, "proprietary-files.txt"))
@@ -217,11 +235,15 @@ FYT_UNIT_PRODUCT_MANUFACTURER := %(manu)s
            elable=size("elable"), brand=prop(sysprop, "ro.product.system.brand"),
            model=prop(sysprop, "ro.product.system.model"), manu=prop(sysprop, "ro.product.system.manufacturer")))
         open(os.path.join(dunit, "system.prop"), "w").write(
-            "# Unit props for %s. TODO: copy the ro.fyt.*, sys.fyt.* and persist.fyt.* values from the stock unit's\n"
-            "# getprop, /oem/app/config.txt and /oem/app/fyt.prop (see units/joying-jy-tq160n4g-1/system.prop).\n"
-            "# TODO: the MCU type (getprop ro.fyt.mcu_type on the stock unit); the build refuses to run without it.\n"
-            "#ro.fyt.mcu_type=\n" % a.unit)
-        shutil.copy(os.path.join(DEV, "units/joying-jy-tq160n4g-1/goodix-ts.kl"), os.path.join(dunit, "goodix-ts.kl"))
+            "# Unit props for %s. Fill every TODO before check-unit.py will accept this unit.\n"
+            "# TODO: bezel overscan as left,top,right,bottom; use 0,0,0,0 when none.\n"
+            "ro.fyt.unit.overscan=TODO\n"
+            "# TODO: copy ro.fyt.*, sys.fyt.* and persist.fyt.* values from stock getprop,\n"
+            "# /oem/app/config.txt and /oem/app/fyt.prop. ro.fyt.mcu_type is mandatory.\n" % a.unit)
+        open(os.path.join(dunit, "goodix-ts.kl"), "w").write(
+            "# TODO: capture this unit's side-key scan codes with getevent -lt.\n")
+        open(os.path.join(dunit, "apps-disabled.txt"), "w").write(
+            "# TODO: unit-specific additions only. For Bluetooth type 1, add com.syu.ps.\n")
         print("unit drafted:", dunit)
         if missing:
             print("blobs in the template but not in this firmware (commented out; check them):\n  " + "\n  ".join(missing))

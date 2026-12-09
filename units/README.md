@@ -8,12 +8,13 @@ stock binaries in `vendor/fyt/ums512_1h10/units/<unit>/` (vendor repo).
 |---|---|
 | `unit.mk` | the `FYT_UNIT_*` variables below |
 | `proprietary-files.txt` | the shared blob template (`../proprietary-files.txt`) with this unit's sha1 pins |
-| `system.prop` | unit props added to `/system/build.prop`: FYT platform values, MCU type, Bluetooth type, `/oem` config values |
-| `goodix-ts.kl` | key layout for the touch controller's side keys |
+| `system.prop` | unit props added to `/system/build.prop`: FYT platform values, MCU type, Bluetooth type, `/oem` config values, bezel overscan |
+| `goodix-ts.kl` | key layout for this unit's touch-controller side keys |
+| `apps-disabled.txt` | packages disabled only for this unit, such as Bluetooth glue selected by its hardware type |
 
-Vendor repo, `units/<unit>/`: `proprietary/` (the blobs), generated makefiles, and `prebuilt/` (kernel, DTB,
-`dtbo.img`, `elable.img`, `vendor.img`, `socko.img`, `SHA256SUMS`, `release.txt` naming the GitHub release that
-holds the large images).
+Vendor repo, `units/<unit>/`: `PROVENANCE.json`; `proprietary/` (the blobs); generated makefiles; and `prebuilt/`
+(kernel, DTB, `dtbo.img`, `elable.img`, `vendor.img`, `socko.img`, `SHA256SUMS`, `release.txt` naming the GitHub
+release that holds the large images).
 
 ## unit.mk variables
 
@@ -38,4 +39,6 @@ device/fyt/ums512_1h10/tools/unit/new-unit.py "<official firmware>.zip" <brand-m
 # fill in the TODO lines in units/<brand-model>/unit.mk and system.prop
 device/fyt/ums512_1h10/extract-files.sh --unit <brand-model> vendor/fyt/ums512_1h10/units/<brand-model>/prebuilt/system.img
 device/fyt/ums512_1h10/tools/unit/check-unit.py <brand-model>
+# Before a build or promotion, after fetching the large images:
+device/fyt/ums512_1h10/tools/unit/check-unit.py --require-images <brand-model>
 ```

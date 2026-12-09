@@ -7,16 +7,16 @@ from the official firmware) and updatecfg.txt with ONLY "twipe_data" (wipe /data
   lineage  The LineageOS OTA from the build (fyt-lineage-ota.zip, see tools/build-host/build.sh), with its
            update-binary replaced by FYT's official one and re-signed with the AOSP testkey. Refuses an OTA
            that isn't testkey-signed, writes a raw partition other than boot, or runs a program.
-  restore  Stock 35420 boot + super (system, product, vendor, elable), taken from the official package
-           and re-signed with the AOSP testkey. Unlike the official 6315_1.zip it does NOT write the
-           bootloader chain (spl/uboot/sml/tos/teecfg), dtbo, modems, NV (nvmerge) or socko, and does
-           not run SetDeviceOemUIRotation. Reviews 2026-12-08: boot-flash F8, first-boot red team risk 5.
-           The official images are byte-identical to the unit's backup for system/vendor/elable/socko
-           (docs:boot-and-flashing/official-firmware.md), so this puts the unit back to stock without touching anything we never change.
+  restore  The selected unit's stock boot + super (system, product, vendor, elable), taken from the exact
+           official package pinned by `units/<unit>/unit.mk` and re-signed with the AOSP testkey. Unlike the
+           official 6315_1.zip it does NOT write the bootloader chain (spl/uboot/sml/tos/teecfg), dtbo, modems,
+           NV (nvmerge) or socko, and does not run SetDeviceOemUIRotation. Reviews 2026-12-08: boot-flash F8,
+           first-boot red team risk 5. The official images are byte-identical to the selected unit's recorded
+           backup for system/vendor/elable/socko, so this returns only the partitions this project changes.
 
 usage:
-  build_sticks.py restore --pkg "OfficialFirmwares/<package>.zip" --out sticks/restore-stock
-  build_sticks.py lineage --pkg "OfficialFirmwares/<package>.zip" --ota fyt-lineage-ota.zip \\
+  build_sticks.py restore --unit <unit> --pkg "OfficialFirmwares/<package>.zip" --out sticks/restore-stock
+  build_sticks.py lineage --unit <unit> --pkg "OfficialFirmwares/<package>.zip" --ota fyt-lineage-ota.zip \
                           --out sticks/lineage
 """
 import argparse
@@ -57,7 +57,7 @@ FYT_UPDATER_FUNCTIONS = {
 RESTORE_SCRIPT = (
     'getprop("ro.product.device") == "ums512_1h10" || abort("E3004: This package is for '
     '\\"ums512_1h10\\" devices; this is a \\"" + getprop("ro.product.device") + "\\".");\n'
-    'ui_print("restore stick: stock 35420 boot + super only");\n'
+    'ui_print("restore stick: selected unit stock boot + super only");\n'
     'ui_print("bootloader, dtbo, modem, NV and socko are not touched");\n'
     'show_progress(0.100000, 0);\n'
     'assert(update_dynamic_partitions(package_extract_file("dynamic_partitions_op_list")));\n'
@@ -123,15 +123,27 @@ def sign_in_place(path, key, cert):
             sys.exit("sign: comment footer does not point at the EOCD")
 
 
-def unit_stock_build(unit):
-    """FYT_UNIT_STOCK_BUILD from units/<unit>/unit.mk (the stock build the restore package must be)."""
+def unit_value(unit, key):
+    """Read one required FYT_UNIT_* value from the selected unit's unit.mk."""
     mk = os.path.join(HERE, "../../units", unit, "unit.mk")
     if not os.path.exists(mk):
         sys.exit("no unit %s (%s)" % (unit, mk))
-    m = re.search(r"^FYT_UNIT_STOCK_BUILD\s*:?=\s*(\S+)", open(mk).read(), re.M)
-    if not m:
-        sys.exit("%s does not set FYT_UNIT_STOCK_BUILD" % mk)
-    return m.group(1)
+    m = re.search(r"^FYT_UNIT_%s\s*:?=\s*(\S.*)$" % re.escape(key), open(mk).read(), re.M)
+    if not m or not m.group(1).strip():
+        sys.exit("%s does not set FYT_UNIT_%s" % (mk, key))
+    return m.group(1).strip()
+
+
+def unit_stock_build(unit):
+    return unit_value(unit, "STOCK_BUILD")
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def read_official(pkg):
@@ -187,7 +199,9 @@ def write_stick(out, package_path, updater, wipe=True):
     if os.path.getsize(package_path) > FAT32_MAX:
         sys.exit("refusing: package is over the FAT32 4 GiB file limit")
     if os.path.exists(out):
-        shutil.rmtree(out)
+        if not os.path.isdir(out) or os.listdir(out):
+            sys.exit("refusing: --out already exists and is not an empty directory: %s" % out)
+        os.rmdir(out)
     os.makedirs(out)
     shutil.move(package_path, os.path.join(out, "6315_1.zip"))
     open(os.path.join(out, "lsec6315update"), "wb").write(updater)
@@ -335,7 +349,7 @@ def main():
     ap.add_argument("--boot", help="restore: boot image to use instead of the official stock one")
     ap.add_argument("--no-wipe", action="store_true",
                     help="leave out updatecfg.txt (keeps /data). restore: only for the acceptance test on stock; lineage: update sticks after the first install")
-    ap.add_argument("--unit", default="joying-jy-tq160n4g-1", help="unit folder under units/ (restore: stock build check)")
+    ap.add_argument("--unit", required=True, help="unit folder under units/; must match the official package")
     ap.add_argument("--keys", default=os.path.join(HERE, "../../keys"))
     a = ap.parse_args()
     key = os.path.join(a.keys, "testkey.key.pem")
@@ -343,6 +357,11 @@ def main():
     for f in (a.pkg, key, cert):
         if not os.path.exists(f):
             sys.exit(f"missing: {f}")
+    expected_firmware = unit_value(a.unit, "FIRMWARE_SHA256")
+    actual_firmware = file_sha256(a.pkg)
+    if actual_firmware != expected_firmware:
+        sys.exit("refusing: official package hash for unit %s is %s, want %s" %
+                 (a.unit, actual_firmware, expected_firmware))
     updater = read_official(a.pkg)
     if a.kind == "restore":
         build_restore(a, key, cert, updater)

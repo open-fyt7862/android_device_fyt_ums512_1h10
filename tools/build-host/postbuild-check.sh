@@ -145,7 +145,7 @@ for app in AudioFX Camera2 TrebuchetQuickStep; do
 done
 [ -f "$P/product/overlay/FytSettingsLabelOverlay.apk" ] \
   && pass "FYT Settings label overlay installed" || info "FYT Settings label overlay not installed (FYT_RENAME_FYT_SETTINGS=false?)"
-grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled.txt" && info "apps-disabled.txt turns off com.syu.gallery" || true
+grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled-common.txt" && info "shared apps-disabled list turns off com.syu.gallery" || true
 # MCU type: from the unit's system.prop (patch P0 no longer hard-codes it).
 want=$(sed -n 's/^ro\.fyt\.mcu_type=//p' "$DT/units/$UNIT/system.prop")
 got=$(sed -n 's/^ro\.fyt\.mcu_type=//p' "$P/system/build.prop" | tail -1)
@@ -171,10 +171,14 @@ if [ -f "$KL" ]; then
 else
   fail "goodix-ts.kl missing"
 fi
-for f in system/bin/fyt_firstboot.sh system/etc/fyt/apps-disabled.txt system/etc/sysconfig/fyt-power-whitelist.xml; do
+for f in system/bin/fyt_firstboot.sh system/etc/fyt/apps-disabled-common.txt system/etc/fyt/apps-disabled-unit.txt system/etc/sysconfig/fyt-power-whitelist.xml; do
   [ -f "$P/$f" ] && pass "$f installed" || fail "$f missing"
 done
-grep -qx 'com.android.launcher3' "$P/system/etc/fyt/apps-disabled.txt" && fail "apps-disabled.txt disables com.android.launcher3 (Recents provider)" || pass "apps-disabled.txt keeps com.android.launcher3"
+if grep -qx 'com.android.launcher3' "$P/system/etc/fyt/apps-disabled-common.txt" "$P/system/etc/fyt/apps-disabled-unit.txt"; then
+  fail "an apps-disabled list disables com.android.launcher3 (Recents provider)"
+else
+  pass "apps-disabled lists keep com.android.launcher3"
+fi
 # Wi-Fi seed: present, and 0600 root in the image's fs_config (it holds the password).
 FSC=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files-*/META/filesystem_config.txt 2>/dev/null | head -1)
 if [ -f "$P/system/etc/fyt/WifiConfigStore.xml" ]; then

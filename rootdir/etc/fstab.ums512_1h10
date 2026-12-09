@@ -1,4 +1,4 @@
-# fstab.ums512_1h10 for LineageOS 17.1 on FYT 6315 / Joying JY-TQ160N4G-1 (Unisoc UMS512)
+# fstab.ums512_1h10 for LineageOS 17.1 on FYT 6315 / Unisoc UMS512.
 #
 # Installed as the boot-ramdisk /fstab.ums512_1h10 (first stage) and as the recovery fstab
 # (TARGET_RECOVERY_FSTAB; ota_from_target_files also reads it to find /boot).

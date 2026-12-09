@@ -1,0 +1,3 @@
+# Joying JY-TQ160N4G-1 additions to the shared FYT disabled-app list.
+# This unit uses FYT Bluetooth type 1 (`blink`), so the Android-Bluetooth glue must stay off.
+com.syu.ps

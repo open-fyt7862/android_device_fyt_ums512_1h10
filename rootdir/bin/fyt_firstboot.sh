@@ -8,10 +8,10 @@
 #
 # Once after a /data wipe (persist.fyt.firstboot_done):
 #  1. Make the chosen launcher the home app: org.librehu.launcher if installed, else FYT's
-#     com.android.launcher3. Then turn off the FYT apps in /system/etc/fyt/apps-disabled.txt
+#     com.android.launcher3. Then turn off the shared and per-unit FYT app lists
 #     (reversible: pm enable <pkg>), including FYT's car launcher com.android.launcher4.
 #  2. Hide the battery icon (hard-wired unit).
-#  3. Screen margin for the bezel (16 px left and right).
+#  3. Apply the per-unit bezel margin from ro.fyt.unit.overscan.
 LOG="log -t fyt_firstboot"
 
 # pm needs the package manager service; it is up by boot_completed, but be patient once.
@@ -39,8 +39,8 @@ else
     $LOG "could not make $home the home app"
 fi
 
-LIST=/system/etc/fyt/apps-disabled.txt
-if [ -f "$LIST" ]; then
+for LIST in /system/etc/fyt/apps-disabled-common.txt /system/etc/fyt/apps-disabled-unit.txt; do
+    [ -f "$LIST" ] || continue
     grep -v -E '^[[:space:]]*(#|$)' "$LIST" | while read -r pkg; do
         # never leave the unit without a home app
         if [ "$pkg" = "com.android.launcher4" ] && [ "$home_ok" != "1" ]; then
@@ -51,14 +51,18 @@ if [ -f "$LIST" ]; then
             pm disable-user --user 0 "$pkg" >/dev/null 2>&1 && $LOG "disabled $pkg" || $LOG "could not disable $pkg"
         fi
     done
-fi
+done
 
 # 2. No battery.
 settings put secure icon_blacklist battery >/dev/null 2>&1 && $LOG "battery icon hidden"
 
-# 3. The panel's bezel covers a few pixels left and right: 16 px each side fits exactly (tested on the
-#    unit 2026-12-09). Stored by WindowManager in /data/system/display_settings.xml, so it stays.
-wm overscan 16,0,16,0 >/dev/null 2>&1 && $LOG "overscan 16,0,16,0"
+# 3. Unit-specific bezel margin. The unit property is required by tools/unit/check-unit.py.
+overscan=$(getprop ro.fyt.unit.overscan)
+if echo "$overscan" | grep -q -E '^-?[0-9]+,-?[0-9]+,-?[0-9]+,-?[0-9]+$'; then
+    wm overscan "$overscan" >/dev/null 2>&1 && $LOG "overscan $overscan"
+else
+    $LOG "invalid or missing ro.fyt.unit.overscan: $overscan"
+fi
 
 setprop persist.fyt.firstboot_done 1
 $LOG "done"

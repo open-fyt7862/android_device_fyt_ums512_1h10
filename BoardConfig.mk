@@ -3,8 +3,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-# BoardConfig for the Joying JY-TQ160N4G-1 (FYT 6315, Unisoc UIS7862A = UMS512 / T618,
-# board ums512_1h10, stock build 35420). LineageOS 17.1 (Android 10).
+# BoardConfig for FYT 6315 / Unisoc UIS7862A = UMS512 / T618, board ums512_1h10.
+# LineageOS 17.1 (Android 10). Unit-specific sizes, identity and prebuilts come from units/<unit>/.
 #
 # Evidence keys used in comments. "docs:<path>" = a page in
 # https://github.com/open-fyt7862/joying-jy-tq160n4g-1 (hardware notes for this unit).
@@ -165,7 +165,7 @@ BOARD_GROUP_UNISOC_PARTITION_LIST := system vendor product
 # plus the 52436992 B elable out of the budget: 4299161600 - 1048576 - 52436992.
 BOARD_SUPER_PARTITION_ERROR_LIMIT := $(shell expr $(FYT_UNIT_SUPER_SIZE) - 1048576 - $(FYT_UNIT_ELABLE_SIZE))
 
-# Vendor: stock 35420 vendor.img, kept bit-identical. Raw ext4, 352792576 B.
+# Vendor: selected unit's stock vendor.img, kept byte-identical and verified by its SHA256SUMS.
 BOARD_PREBUILT_VENDORIMAGE := $(FYT_PREBUILT_PATH)/vendor.img
 
 # OTA: device hooks for vendor + elable (see above).

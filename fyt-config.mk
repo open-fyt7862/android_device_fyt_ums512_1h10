@@ -33,9 +33,9 @@ FYT_LAUNCHER ?= launcher3
 # camera is FYT's own (com.syu.us) and is not affected.
 FYT_REMOVE_LINEAGE_APPS ?= AudioFX Camera2
 
-# FYT apps turned off at first boot (one package per line; reversible with "adb shell pm enable <pkg>").
-# FYT's apps live on FYT's own partition, which this build never rewrites, so they are disabled, not removed.
-FYT_DISABLED_APPS_FILE ?= device/fyt/ums512_1h10/fyt-apps-disabled.txt
+# Unit-specific FYT apps turned off at first boot. Shared defaults remain in fyt-apps-disabled.txt;
+# each unit adds only its hardware/runtime-specific packages here.
+FYT_DISABLED_APPS_FILE ?= $(FYT_UNIT_DIR)/apps-disabled.txt
 
 # true: FYT's settings app shows as "FYT Settings" instead of "Settings" (resource overlay; the app itself
 # is not changed). English and other languages without their own translation only.

@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
-# Product configuration for ums512_1h10 (FYT 6315 / Joying JY-TQ160N4G-1).
+# Product configuration for FYT 6315 board ums512_1h10. Unit-specific values come from units/<unit>/.
 # Evidence keys: see BoardConfig.mk header.
 #
 
@@ -99,9 +99,11 @@ PRODUCT_PACKAGES += \
     FytRemovedApps
 endif
 
-# FYT apps turned off at first boot (rootdir/bin/fyt_firstboot.sh reads this list).
+# Shared FYT defaults and unit-specific additions stay separate so a Bluetooth type, launcher or optional
+# service choice from one unit cannot leak into another unit's image.
 PRODUCT_COPY_FILES += \
-    $(FYT_DISABLED_APPS_FILE):$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/apps-disabled.txt
+    $(LOCAL_PATH)/fyt-apps-disabled.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/apps-disabled-common.txt \
+    $(FYT_DISABLED_APPS_FILE):$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/apps-disabled-unit.txt
 
 # "FYT Settings" label for com.syu.settings (overlay/fyt-settings-label/).
 ifeq ($(FYT_RENAME_FYT_SETTINGS),true)

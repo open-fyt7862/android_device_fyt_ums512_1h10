@@ -2,6 +2,9 @@
 # generic system.prop (BoardConfig.mk). Values are this unit's live values (getprop on the stock unit).
 # For another unit, take them from its own stock getprop, /oem/app/config.txt and /oem/app/fyt.prop.
 
+# Unit-only UI geometry consumed by fyt_firstboot.sh.
+ro.fyt.unit.overscan=16,0,16,0
+
 # --- FYT props that stock FYT init sets. Kept for the FIRST boot as a safety net even with patch P0
 # (same values; P0 loads them from /oem too). Remove once `getprop | grep fyt` matches stock without them.
 # Originally: STOPGAP until patch P0 re-implements FYT init

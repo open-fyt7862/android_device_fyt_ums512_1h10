@@ -4,7 +4,7 @@
 #
 """OTA hooks for ums512_1h10 (FYT 6315).
 
-Goal: a full block OTA that, like the stock 35420 package, rebuilds super with all four logical
+Goal: a full block OTA that, like FYT's stock package, rebuilds super with all four logical
 partitions of group_unisoc (product, vendor, system, elable; the stock OTA's dynamic_partitions_op_list)
 and writes boot. Nothing else (no bootloader chain, modem, NV, dtbo, socko, recovery, vbmeta).
 
@@ -37,11 +37,11 @@ logger = logging.getLogger(__name__)
 
 GROUP = "group_unisoc"
 
-# (partition, candidate paths inside the extracted target-files, expected stock size in bytes)
-# Sizes: the stock OTA's dynamic_partitions_op_list ("resize vendor 352792576", "resize elable 52436992").
+# (partition, candidate paths inside the extracted target-files). Sizes come from the selected unit's
+# actual images and are bounded by that unit's super/group settings; no reference-unit size belongs here.
 PREBUILT_LOGICAL = (
-    ("vendor", ("IMAGES/vendor.img",), 352792576),
-    ("elable", ("RADIO/elable.img", "IMAGES/elable.img"), 52436992),
+    ("vendor", ("IMAGES/vendor.img",)),
+    ("elable", ("RADIO/elable.img", "IMAGES/elable.img")),
 )
 
 
@@ -90,7 +90,7 @@ def FullOTA_GetBlockDifferences(info):
 
   group_key = "super_%s_partition_list" % GROUP
   diffs = []
-  for name, candidates, stock_size in PREBUILT_LOGICAL:
+  for name, candidates in PREBUILT_LOGICAL:
     path = _find_image(info.input_tmp, candidates)
     if path is None:
       raise RuntimeError(
@@ -99,8 +99,6 @@ def FullOTA_GetBlockDifferences(info):
     size = os.path.getsize(path)
     if size % 4096:
       raise RuntimeError("%s is not 4 KiB aligned (%d bytes)" % (path, size))
-    if size != stock_size:
-      logger.warning("%s is %d bytes; the Joying 35420 image is %d (fine for another unit)", name, size, stock_size)
 
     # Must happen before BlockDifference(): it decides map_partition() vs a by-name path from
     # dynamic_partition_list.

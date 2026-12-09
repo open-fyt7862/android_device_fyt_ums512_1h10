@@ -1,7 +1,7 @@
-# FYT /oem apps turned off at first boot (build 3+). These are the maintainer's defaults; edit the list for your own build.
-# /oem is never written; rootdir/bin/fyt_firstboot.sh runs `pm disable-user --user 0 <pkg>` on each,
-# which is reversible:  adb shell pm enable <pkg>
-# One package per line. Lines starting with # are ignored. Installed as /system/etc/fyt/apps-disabled.txt.
+# FYT /oem apps turned off at first boot on every supported FYT 6315 unit. Unit-specific additions live in
+# units/<unit>/apps-disabled.txt. /oem is never written; rootdir/bin/fyt_firstboot.sh runs
+# `pm disable-user --user 0 <pkg>` on each. This is reversible with `adb shell pm enable <pkg>`.
+# One package per line. Lines starting with # are ignored. Installed as the shared disabled-app list.
 
 # FYT's car launcher. Replaced by FYT's plain Launcher3 or the LibreHU launcher (FYT_LAUNCHER); the
 # first-boot script makes the chosen one the home app before turning this off.
@@ -20,9 +20,7 @@ com.syu.music
 # Downloads CAN-protocol updates over HTTP (/oem/app/ProtocolUpdate)
 com.syu.protocolupdate
 
-# Background services (docs:fyt-software/core-services.md, default off):
-# - com.syu.ps: Bluetooth glue for Android-stack BT units; this unit uses blink (bluetooth_type=1).
-com.syu.ps
+# Background services shared across supported units (docs:fyt-software/core-services.md, default off):
 # - com.syu.ss: sends raw GPS lat/long over plain HTTP to weather.carsql.com:8215 about every 60 s;
 #   expected side effects: slightly slower radio cold start, "keep-alive bind failed" log noise.
 com.syu.ss

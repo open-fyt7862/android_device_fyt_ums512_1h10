@@ -1,6 +1,6 @@
 # system.prop for ums512_1h10 -> /system/build.prop (TARGET_SYSTEM_PROP).
-# Values are the LIVE values of the unit (the stock unit's getprop) or
-# lines of the stock 35420 /system/build.prop .
+# Values shared across supported FYT 6315 stock builds live here. Unit-specific values belong in
+# units/<unit>/system.prop.
 # Vendor props (ro.sf.lcd_density=160, ro.lsec.platform, dalvik heap, ...) come from the kept
 # /vendor/build.prop and are not repeated here.
 

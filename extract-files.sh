@@ -12,7 +12,7 @@
 #   - the stock system.img itself (raw ext4, e.g. the stock system.img): the listed files are pulled
 #     out with debugfs (e2fsprogs), no root/loop mount needed, or
 #   - adb (default; needs root on the unit, NOT recommended - the unit runs Magisk and FYT files
-#     may differ from stock 35420; the sha1 pins will flag that).
+#     may differ from the selected unit's official build; its sha1 pins will flag that).
 # Stock system.img is system-as-root: blobs live under /system/... inside the image.
 #
 
