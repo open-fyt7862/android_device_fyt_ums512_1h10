@@ -1,0 +1,6 @@
+# Device vendor property_contexts (init-selinux.md §4.3). The vendor.reversecam.* and vendor.fytmcu.*
+# lines are carried by their components and not repeated here. The agdspd types are declared by the
+# agdspd component; their contexts belong to device policy (agdspd.te header).
+vendor.agdsp.                      u:object_r:vendor_agdsp_prop:s0              prefix string
+vendor.audio.agdsp_standby_ack     u:object_r:vendor_audio_agdsp_ack_prop:s0    exact string
+vendor.fyt.deadline.               u:object_r:vendor_fyt_deadline_prop:s0       prefix bool

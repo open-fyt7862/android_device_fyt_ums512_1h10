@@ -1,0 +1,8 @@
+# Bluetooth path B only (bluetooth.md §6; init-selinux.md §4.2). Installed only by a build with
+# BOARD_BT_PATH_B := true, together with sepolicy/vendor-bt-path-b/. Path A never carries this file,
+# so `bt_power` keeps the driver's 0444 and nothing can power the RTL8761.
+#
+# [G] UE-1 also decides the install location: the pinned ueventd must read a second vendor-side rules
+# file (for example /odm/etc/ueventd.rc). If it reads only /vendor/etc/ueventd.rc, path B stops; the
+# rule is not merged into the path-A file.
+/sys/devices/platform/fyt-ioctrl   bt_power   0660   bluetooth   bluetooth

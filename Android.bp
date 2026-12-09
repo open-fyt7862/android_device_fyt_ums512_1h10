@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Small board-integration helpers specified by kernel-5.15/specs/init-selinux.md §3.1.
+// They deliberately have no init_rc: the board and generated module-load rc files own startup.
+
+cc_defaults {
+    name: "fyt_integration_helper_defaults",
+    vendor: true,
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wshadow",
+        "-Wconversion",
+        "-Wno-sign-conversion",
+    ],
+}
+
+cc_binary {
+    name: "fyt-modload",
+    defaults: ["fyt_integration_helper_defaults"],
+    srcs: ["fyt-modload/main.cpp"],
+}
+
+cc_binary {
+    name: "fyt-deadline",
+    defaults: ["fyt_integration_helper_defaults"],
+    srcs: ["fyt-deadline/main.cpp"],
+    shared_libs: ["libbase"],
+}

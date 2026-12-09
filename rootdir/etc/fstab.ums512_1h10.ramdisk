@@ -1,0 +1,8 @@
+# First-stage fstab, installed as /fstab.ums512_1h10 in the boot ramdisk (boot-image.md §7.2,
+# V-RD-01 profile A). Exactly the five first-stage lines; they must stay byte-identical to the first
+# five entries of fstab.ums512_1h10. No `avb` flag (stock C10).
+system      /system      erofs ro  wait,logical,first_stage_mount
+system_ext  /system_ext  erofs ro  wait,logical,first_stage_mount
+vendor      /vendor      erofs ro  wait,logical,first_stage_mount
+product     /product     erofs ro  wait,logical,first_stage_mount
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/metadata /metadata ext4 nodev,noatime,nosuid,errors=panic wait,formattable,first_stage_mount

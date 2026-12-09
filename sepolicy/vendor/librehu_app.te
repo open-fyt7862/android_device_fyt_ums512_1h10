@@ -1,0 +1,5 @@
+# librehu_app reads of vendor-declared properties (init-selinux.md §4.3, §4.4). These are the only
+# librehu_app rules in vendor policy: system_ext policy cannot name vendor types, and AOSP lets
+# coredomain read vendor_restricted_prop. Diagnostics only; no LibreHU decision reads them.
+get_prop(librehu_app, vendor_agdsp_prop)
+get_prop(librehu_app, vendor_fytmcu_prop)

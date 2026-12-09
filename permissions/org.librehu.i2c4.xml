@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<permissions>
+    <permission name="org.librehu.permission.I2C4">
+        <group gid="system_ext_fyt_i2c4" />
+    </permission>
+</permissions>

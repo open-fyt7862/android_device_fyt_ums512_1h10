@@ -1,0 +1,2 @@
+# Installed only with FYT_WITH_LIBREHU_SERVICE=true (PIN-1).
+user=system seinfo=platform isPrivApp=true name=org.librehu.service domain=librehu_app type=system_app_data_file

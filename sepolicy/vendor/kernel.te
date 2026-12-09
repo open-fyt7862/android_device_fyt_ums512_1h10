@@ -1,0 +1,8 @@
+# WCN firmware (wcn-connectivity.md §5; init-selinux.md §2): the 5.15 BSP reads wcnmodem and gnssmodem
+# in place from a kernel-credential worker (modules-tree patch m0003). Read only; no write rule on any
+# vendor file or block type.
+allow kernel block_device:dir search;
+allow kernel block_device:lnk_file read;
+allow kernel fyt_wcn_block_device:blk_file { getattr open read };
+allow kernel vendor_configs_file:dir search;
+allow kernel fyt_wcn_config_file:file r_file_perms;

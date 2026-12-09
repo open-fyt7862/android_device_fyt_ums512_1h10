@@ -1,0 +1,4 @@
+# Second-stage mounts of prodnv and socko (init-selinux.md §2). AOSP init already has mount and
+# superblock relabel on fs_type, relabelto on contextmount_type, and read on dev_type block devices;
+# only the mount point is missing (/mnt/vendor/* is mnt_vendor_file).
+allow init mnt_vendor_file:dir mounton;

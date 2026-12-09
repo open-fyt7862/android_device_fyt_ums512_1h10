@@ -1,0 +1,10 @@
+# Device types that coredomain processes open (init-selinux.md §4.1, §4.2). Platform-visible so that
+# system_ext private policy can grant them (Treble forbids coredomain access to vendor device types).
+# Labels are in ../../vendor/file_contexts.
+
+# /dev/i2c-4: BD32107 (0x40, librehu_app) and TEF6686 (0x64, FM HAL after RD-1). FAN54015 (0x6a) has a
+# kernel client. Ioctls bounded by ../../vendor/fyt_neverallow.te.
+type i2c4_device, dev_type;
+
+# /dev/i2c-3: MFi chip (xcertplay_app) and GT911 (kernel client at 0x14).
+type fyt_mfi_i2c_device, dev_type;

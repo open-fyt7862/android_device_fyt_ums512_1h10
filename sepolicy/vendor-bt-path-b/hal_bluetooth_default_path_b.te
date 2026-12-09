@@ -1,0 +1,5 @@
+# Bluetooth path B only (bluetooth.md §6; fyt-board-control.md §6.3; init-selinux.md §4.3). Added to
+# BOARD_VENDOR_SEPOLICY_DIRS by sepolicy.mk only when BOARD_BT_PATH_B := true, together with
+# rootdir/etc/ueventd.fyt-bt-path-b.rc. The HCI user-channel rules (bluetooth_socket, net_admin) come
+# with the Bluetooth HAL component, behind the same flag.
+allow hal_bluetooth_default sysfs_fyt_bt_power:file w_file_perms;

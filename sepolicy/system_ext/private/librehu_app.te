@@ -1,0 +1,35 @@
+# LibreHU-service (org.librehu.service, platform-signed, uid system). init-selinux.md §4.4 row
+# librehu_app; librehu-fyt-profile.md §2-§3. Entered through ./seapp_contexts.
+#
+# Rules on platform-visible types live here. Two rule sets live elsewhere and are not repeated:
+#   hal_client_domain(librehu_app, hal_reversecam)  reversecam component (system_ext/private)
+#   get_prop on vendor_agdsp_prop, vendor_fytmcu_prop  ../../vendor/librehu_app.te (those property
+#       types are vendor-declared, and system_ext policy cannot name vendor types)
+# No access to /dev/ttyS2 (fytmcu_device is vendor-only and neverallowed).
+
+typeattribute librehu_app coredomain;
+app_domain(librehu_app)
+
+# App data: seapp_contexts assigns type=system_app_data_file (/data/user_de/0/org.librehu.service).
+allow librehu_app system_app_data_file:dir create_dir_perms;
+allow librehu_app system_app_data_file:{ file lnk_file } create_file_perms;
+
+# Framework services a persistent platform app uses.
+allow librehu_app app_api_service:service_manager find;
+allow librehu_app system_api_service:service_manager find;
+
+# IFytMcu client: commands, callbacks, getPowerStatus (CallerAuth narrows further).
+hal_client_domain(librehu_app, hal_fytmcu)
+
+# BD32107 on i2c4: I2C_SLAVE (0x0703) and I2C_FUNCS (0x0705) only. I2C_RDWR and I2C_SLAVE_FORCE are
+# neverallowed for every domain (SS-F8).
+allow librehu_app i2c4_device:chr_file { getattr open read write ioctl };
+allowxperm librehu_app i2c4_device:chr_file ioctl { 0x0703 0x0705 };
+
+# amp_mute, dsp_reset. The fyt-ioctrl directory itself keeps the generic `sysfs` label
+# (vendor/genfs_contexts labels only its files), so a search on `sysfs` reaches them.
+allow librehu_app sysfs:dir search;
+allow librehu_app sysfs_librehu_board:file { getattr open read write };
+
+# [G] AN-1: the rest of LibreHU-service's app rule set (audio, Bluetooth, settings, input) is taken
+# from the AN-1 permissive denial log and reviewed before AN-2. Nothing is pre-granted.

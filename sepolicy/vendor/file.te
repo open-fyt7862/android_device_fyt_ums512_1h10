@@ -1,0 +1,23 @@
+# Vendor file and sysfs types (init-selinux.md §4.3). Labels in ./genfs_contexts and the fstab
+# `context=` options.
+#
+# Declared by components, not here: sysfs_audcp_boot (agdspd), sysfs_tp2850, sysfs_reverse_dt,
+# vendor_reversecam_data_file (reversecam), vendor_fytmcu_data_file (fytmcud). sysfs_librehu_board is
+# platform-visible (../system_ext/public/file.te).
+
+# Read-only context= mounts. contextmount_type lets init relabel the superblock at mount (AOSP
+# private/init.te) and keeps vendor_init's and init's generic fs_type setattr rules off these files.
+type vendor_prodnv_file, fs_type, contextmount_type;   # /mnt/vendor/prodnv
+type fyt_socko_file, fs_type, contextmount_type;       # /mnt/vendor/socko
+
+# Wi-Fi firmware_class configuration files: kernel may read these two exact labels only.
+type fyt_wcn_config_file, file_type, vendor_file_type;
+
+# fyt-ioctrl (fyt-board-control.md §6.4).
+type sysfs_fyt_radio, fs_type, sysfs_type;     # radio/{power,antenna,reset}: FM HAL only, after RD-1
+type sysfs_fyt_bt_power, fs_type, sysfs_type;  # bt_power: write on path B only
+type sysfs_fyt_ioctrl, fs_type, sysfs_type;    # uevent, driver, power/
+
+# Marlin3 rfkill and the eMMC boot-area write-protect switches.
+type sysfs_rfkill_ttybt, fs_type, sysfs_type;
+type sysfs_fyt_mmc_force_ro, fs_type, sysfs_type;

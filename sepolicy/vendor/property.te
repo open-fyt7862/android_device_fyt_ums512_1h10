@@ -1,0 +1,12 @@
+# Device-owned property type (init-selinux.md §3.1, §4.3). Contexts in ./property_contexts.
+#
+# Declared by components, not here: vendor_agdsp_prop, vendor_audio_agdsp_ack_prop (agdspd),
+# vendor_reversecam_prop, vendor_reversecam_state_prop (reversecam), vendor_fytmcu_prop (fytmcud).
+# This directory owns the property_contexts lines for the two agdspd types (agdspd.te says so).
+
+# vendor.fyt.deadline.*: set by fyt_deadline, read by init for the audio-HAL start trigger.
+vendor_internal_prop(vendor_fyt_deadline_prop)
+
+# shell (tests) reads the fytmcud diagnostics (init-selinux.md §4.3). The type is vendor-declared, so
+# the rule is in vendor policy; coredomain may read vendor_restricted_prop.
+get_prop(shell, vendor_fytmcu_prop)

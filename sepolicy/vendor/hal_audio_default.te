@@ -1,0 +1,5 @@
+# Audio HAL android.hardware.audio.service-aidl.fyt (agdsp-audio.md §4; init-selinux.md §4.4).
+# AGDSP state channel and the SS-F17 standby acknowledgement. AOSP grants the audio_device rules.
+get_prop(hal_audio_default, vendor_agdsp_prop)
+set_prop(hal_audio_default, vendor_audio_agdsp_ack_prop)
+wakelock_use(hal_audio_default)

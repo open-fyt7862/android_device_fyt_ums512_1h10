@@ -1,0 +1,3 @@
+# /sys/devices/platform/fyt-ioctrl/{amp_mute,dsp_reset} (init-selinux.md §4.3, librehu-fyt-profile.md §3).
+# Platform-visible because librehu_app (coredomain) writes them. genfscon in ../../vendor/genfs_contexts.
+type sysfs_librehu_board, fs_type, sysfs_type;

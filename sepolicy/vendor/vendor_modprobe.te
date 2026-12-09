@@ -1,0 +1,15 @@
+# /vendor/bin/fyt-modload in the AOSP vendor_modprobe domain (init-selinux.md §3.1, §4.4).
+# fyt.modules.rc runs it as `exec u:r:vendor_modprobe:s0 -- /vendor/bin/fyt-modload <s> <list>`.
+#
+# AOSP android15-release has no vendor_modprobe_exec type (vendor/vendor_modprobe.te enters the domain
+# only from vendor_toolbox_exec), so it is declared here as the entrypoint of fyt-modload.
+type vendor_modprobe_exec, exec_type, vendor_file_type, file_type;
+domain_trans(init, vendor_modprobe_exec, vendor_modprobe)
+
+# fyt-modload forks /vendor/bin/modprobe (toybox, vendor_toolbox_exec) in the same domain. AOSP already
+# grants module_load and read on vendor_file (/vendor/lib/modules, including m0/m1/m2.list),
+# /proc/modules, /proc/cmdline and /dev/kmsg write.
+allow vendor_modprobe vendor_toolbox_exec:file { rx_file_perms execute_no_trans };
+
+# Modules come only from /vendor (android-vendor.md §3: never from socko, odmko or a 4.14 path).
+neverallow vendor_modprobe { file_type fs_type -vendor_file }:system module_load;

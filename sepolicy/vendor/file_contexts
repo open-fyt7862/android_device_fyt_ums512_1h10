@@ -1,0 +1,55 @@
+# Device vendor file_contexts (init-selinux.md §4.2, §4.3). DAC for every node is in
+# rootdir/etc/ueventd.ums512_1h10.rc.
+#
+# Component files carry these labels and they are not repeated here:
+#   fytmcud    /dev/ttyS2, /vendor/bin/fytmcud, /data/vendor/fytmcu
+#   reversecam /dev/gpiochip[0-9]+, /dev/sprd_sensor, /dev/sprd_image, the HAL binary,
+#              /data/vendor/reversecam (and /dev/sprd_camera_heap if C-2-heap picks branch a)
+#   agdspd     /vendor/bin/agdspd
+#
+# Block labels are on the by-name links; ueventd resolves a node's label through its symlink aliases,
+# so no partition number appears here.
+
+# ---- Integration helpers -------------------------------------------------------------------------
+/vendor/bin/fyt-modload                 u:object_r:vendor_modprobe_exec:s0
+/vendor/bin/fyt-deadline                u:object_r:fyt_deadline_exec:s0
+/vendor/etc/wifi_board_config(_aa)?\.ini  u:object_r:fyt_wcn_config_file:s0
+
+# ---- Graphics and light HAL implementations not covered by AOSP's example-name regexes ---------
+/vendor/bin/hw/android\.hardware\.composer\.hwc3-service\.drm  u:object_r:hal_graphics_composer_default_exec:s0
+/vendor/bin/hw/android\.hardware\.graphics\.allocator-service\.minigbm  u:object_r:hal_graphics_allocator_default_exec:s0
+/vendor/bin/hw/android\.hardware\.light-service\.sprd  u:object_r:hal_light_default_exec:s0
+/vendor/lib(64)?/hw/mapper\.minigbm\.so  u:object_r:same_process_hal_file:s0
+/vendor/lib(64)?/libgallium_dri\.so  u:object_r:same_process_hal_file:s0
+
+# ---- Character devices ---------------------------------------------------------------------------
+/dev/i2c-4                              u:object_r:i2c4_device:s0
+/dev/i2c-3                              u:object_r:fyt_mfi_i2c_device:s0
+/dev/i2c-[0125]                         u:object_r:fyt_i2c_other_device:s0
+/dev/ttyBT0                             u:object_r:hci_attach_dev:s0
+/dev/ttyS0                              u:object_r:fyt_ext_bt_tty_device:s0
+/dev/sprd_vsp                           u:object_r:fyt_vsp_device:s0
+/dev/sprd_jpg                           u:object_r:fyt_vsp_device:s0
+
+# ---- Block devices: AOSP types for the partitions Android itself uses ----------------------------
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/userdata     u:object_r:userdata_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/metadata     u:object_r:metadata_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/cache        u:object_r:cache_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/misc         u:object_r:misc_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/super        u:object_r:super_block_device:s0
+
+# ---- Block devices: FYT partitions ---------------------------------------------------------------
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/l_agdsp      u:object_r:agdsp_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/(wcnmodem|gnssmodem)   u:object_r:fyt_wcn_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/prodnv       u:object_r:fyt_prodnv_block_device:s0
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/socko        u:object_r:fyt_socko_block_device:s0
+
+# Per-unit data: never written, never opened (init-selinux.md §4.2; Safety in the project README).
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/(miscdata|l_fixnv1|l_fixnv2|l_runtimenv1|l_runtimenv2|persist|fytdata|lsecdata)   u:object_r:fyt_perunit_block_device:s0
+
+# Boot chain, stock recovery and other stock-only partitions (boot-image.md §8; SS-F21).
+/dev/block/(platform/soc/soc:ap-apb/71400000\.sdio/)?by-name/(uboot|uboot_bak|sml|sml_bak|trustos|trustos_bak|teecfg|teecfg_bak|recovery|dtbo|boot|vbmeta|vbmeta_bak|vbmeta_system|vbmeta_vendor|odmko|l_modem|l_deltanv|l_gdsp|l_ldsp|l_cdsp|pm_sys|logo|fbootlogo|uboot_log|sysdumpdb|oem|lsecfs)   u:object_r:fyt_protected_block_device:s0
+# eMMC boot areas, the whole-disk node and RPMB (SS-F21).
+/dev/block/mmcblk0boot[01]              u:object_r:fyt_protected_block_device:s0
+/dev/block/mmcblk0                      u:object_r:fyt_protected_block_device:s0
+/dev/block/mmcblk0rpmb                  u:object_r:fyt_protected_block_device:s0

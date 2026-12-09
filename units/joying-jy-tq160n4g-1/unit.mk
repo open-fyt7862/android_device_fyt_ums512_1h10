@@ -1,0 +1,9 @@
+# Joying JY-TQ160N4G-1 reference unit. Hardware values remain fail-closed until their 5.15 gates pass.
+FYT_UNIT_PRODUCT_BRAND := FYT
+FYT_UNIT_PRODUCT_MODEL := Joying JY-TQ160N4G-1
+FYT_UNIT_PRODUCT_MANUFACTURER := Joying
+FYT_UNIT_PANEL := 1280x720
+FYT_UNIT_DENSITY := 160
+FYT_UNIT_AAPT_PREF_CONFIG := mdpi
+FYT_UNIT_STOCK_BUILD := 35420
+FYT_UNIT_DTB := ums512-fyt6315.dtb

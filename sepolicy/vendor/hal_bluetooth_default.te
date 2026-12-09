@@ -1,0 +1,17 @@
+# Bluetooth HAL android.hardware.bluetooth-service.fyt on path A (bluetooth.md §7; init-selinux.md §4.4).
+# Device-resource grants only; the HAL's own rules come with its component (userspace/bluetooth-hal/).
+# The bt_power write is path B only, in ../vendor-bt-path-b/.
+
+# /dev/ttyBT0 (Marlin3 HCI).
+allow hal_bluetooth_default hci_attach_dev:chr_file rw_file_perms;
+
+# /mnt/vendor/prodnv/btmac.txt, read only.
+allow hal_bluetooth_default mnt_vendor_file:dir search;
+r_dir_file(hal_bluetooth_default, vendor_prodnv_file)
+
+# tty-515 rfkill `state`.
+allow hal_bluetooth_default sysfs_rfkill_ttybt:dir r_dir_perms;
+allow hal_bluetooth_default sysfs_rfkill_ttybt:file rw_file_perms;
+
+# bt_power reads 0 on path A (fyt-board-control.md §6.3).
+allow hal_bluetooth_default sysfs_fyt_bt_power:file r_file_perms;

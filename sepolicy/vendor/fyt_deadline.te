@@ -1,0 +1,13 @@
+# /vendor/bin/fyt-deadline (init-selinux.md §3.1, §4.4 row fyt_deadline). Default build: sets
+# vendor.fyt.deadline.audio=1 at CLOCK_BOOTTIME 30 s and logs to /dev/kmsg. Nothing else.
+#
+# The early-KMS fallback's extra rules (set_prop vendor_reversecam_prop, ctl.restart of
+# vendor.reversecam) are not here: that fallback is not built (G-CAM-2 S3, RV-KMS1).
+type fyt_deadline, domain;
+type fyt_deadline_exec, exec_type, vendor_file_type, file_type;
+init_daemon_domain(fyt_deadline)
+
+set_prop(fyt_deadline, vendor_fyt_deadline_prop)
+allow fyt_deadline kmsg_device:chr_file { getattr open write };
+
+neverallow fyt_deadline { property_type -vendor_fyt_deadline_prop }:property_service set;

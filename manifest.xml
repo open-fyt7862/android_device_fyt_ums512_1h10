@@ -1,0 +1,14 @@
+<!--
+    Device manifest for ums512_1h10 (kernel-5.15/specs/android-vendor.md §2.4; init-selinux.md §5).
+
+    version = libvintf kMetaVersion of the pinned lineage-22.2 tree (8.0; BoardConfig.mk fails the
+    build if system/libvintf disagrees). It is not the FCM level. target-level="8" is the FCM level.
+
+    Intentionally empty of HALs: every AOSP HAL and both project HALs (vendor.librehu.reversecam,
+    vendor.librehu.fytmcu) ship their own vintf_fragments; the FM HAL fragment comes with its package
+    after RD-1. assemble_vintf adds the <kernel> element from the built .config and the sepolicy
+    version. A HAL is added here only when V-AV-02 finds a running HAL whose module ships no fragment
+    at the pinned revision. HALs of §2.3 (camera.provider, gnss, radio, ...) are never declared.
+-->
+<manifest version="9.0" type="device" target-level="8">
+</manifest>

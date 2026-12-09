@@ -1,0 +1,36 @@
+# Second-stage fstab, installed as /vendor/etc/fstab.ums512_1h10 (init-selinux.md §2).
+# Mounted by `mount_all /vendor/etc/fstab.${ro.hardware} --early` in `on fs`, then `--late` in
+# `on late-fs`, in init.ums512_1h10.rc.
+#
+# The first five entries are fstab.ums512_1h10.ramdisk byte for byte (boot-image.md §7.2). First-stage
+# init mounts them from the ramdisk copy /fstab.ums512_1h10, which carries those five lines only
+# (V-RD-01 profile A). Second-stage `mount_all` skips them because they are already mounted.
+#
+# Lines containing @GEN:<gate>:<key>@ are generated placeholders. They are filled from the named
+# gate's record and never guessed. While any placeholder remains, sepolicy/sepolicy.mk stops the
+# build and the offline check in sepolicy/README.md fails.
+#
+# <src> <mnt_point> <type> <mnt_flags> <fs_mgr_flags>
+system      /system      erofs ro  wait,logical,first_stage_mount
+system_ext  /system_ext  erofs ro  wait,logical,first_stage_mount
+vendor      /vendor      erofs ro  wait,logical,first_stage_mount
+product     /product     erofs ro  wait,logical,first_stage_mount
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/metadata /metadata ext4 nodev,noatime,nosuid,errors=panic wait,formattable,first_stage_mount
+
+# userdata keeps the f2fs default fsync_mode=posix: the unit loses power abruptly, so nobarrier is not
+# used (IR-F20). FBE with metadata encryption, formatted on first boot.
+/dev/block/by-name/userdata                                        /data               f2fs   noatime,nosuid,nodev,discard                                              wait,check,formattable,latemount,fileencryption=aes-256-xts:aes-256-cts:v2,keydirectory=/metadata/vold/metadata_encryption
+/dev/block/by-name/cache                                           /cache              ext4   noatime,nosuid,nodev                                                      wait,check,formattable
+
+# Per-unit and stock-module partitions: read-only, no journal replay, never checked or formatted.
+# They are non-critical references, so mount failure does not block framework startup. The mount point
+# directories are created by init.ums512_1h10.rc `on fs` before mount_all.
+/dev/block/by-name/prodnv                                          /mnt/vendor/prodnv  ext4   ro,noload,noatime,nosuid,nodev,noexec,context=u:object_r:vendor_prodnv_file:s0   wait,nofail
+/dev/block/by-name/socko                                           /mnt/vendor/socko   ext4   ro,noload,noatime,nosuid,nodev,noexec,context=u:object_r:fyt_socko_file:s0       wait,nofail
+
+# There is no /misc entry until MISC-1 proves the stock recovery's BCB and wipe behavior. Android
+# factory-reset/fastboot/sideload BCB requests fail closed; PMIC reboot recovery remains available.
+
+# USB host storage. [G] FS-2: the USB host sysfs path is recorded during G-1; the candidate in
+# init-selinux.md §2 (/devices/platform/soc/soc:ap-ahb/*/usb*) is not confirmed and is not used.
+@GEN:FS-2:usb_host_sysfs_glob@                                     auto                auto   defaults                                                                  voldmanaged=usb:auto

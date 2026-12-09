@@ -1,0 +1,4 @@
+# Wi-Fi HAL and supplicant read the Wi-Fi MAC from /mnt/vendor/prodnv (init-selinux.md §4.3;
+# wcn-connectivity.md §5). Read only.
+allow { hal_wifi_default hal_wifi_supplicant_default } mnt_vendor_file:dir search;
+r_dir_file({ hal_wifi_default hal_wifi_supplicant_default }, vendor_prodnv_file)

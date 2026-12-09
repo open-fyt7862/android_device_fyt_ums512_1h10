@@ -1,0 +1,26 @@
+<!--
+    Device framework compatibility matrix (DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE) for the project
+    HALs outside the AOSP matrices (init-selinux.md §5; android-vendor.md §2.2, V-AV-05).
+
+    This file: vendor.librehu.fytmcu. The second project HAL, vendor.librehu.reversecam, comes from the
+    component's userspace/reversecam/android/hal/vendor.librehu.reversecam.fcm.xml, which BoardConfig.mk
+    lists next to this file; assemble_vintf merges both into the one device matrix. Neither file may
+    repeat the other's entry.
+
+    optional="true" (Android 15) lets checkvintf accept the matrix; every product build ships both HALs.
+    Gate FCM-A16: Android 16 and later do not support `optional`; such a tree drops it here and uses
+    vendor.librehu.reversecam.fcm.a16.xml for the reverse HAL.
+
+    android.hardware.broadcastradio is in the AOSP framework matrices and needs no entry here.
+    version = libvintf kMetaVersion of the pinned tree (checked in BoardConfig.mk).
+-->
+<compatibility-matrix version="9.0" type="framework">
+    <hal format="aidl" optional="true">
+        <name>vendor.librehu.fytmcu</name>
+        <version>1</version>
+        <interface>
+            <name>IFytMcu</name>
+            <instance>default</instance>
+        </interface>
+    </hal>
+</compatibility-matrix>

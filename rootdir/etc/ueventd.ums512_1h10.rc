@@ -1,0 +1,65 @@
+# ueventd rules, installed as /vendor/etc/ueventd.rc (init-selinux.md §4.2). The only DAC source for
+# FYT device nodes and sysfs attributes: no .rc file chowns or chmods them.
+#
+# Lines containing @GEN:<gate>:<key>@ are generated placeholders. tools/gen-ueventd.py fills the
+# mmcblk0p numbers from the stock GPT dump (gate S-1) and the sysfs paths from the named gate's record;
+# V-IN-03 (`gen-ueventd.py --check`) checks every mmcblk0p<N> line against the partition named in its
+# trailing comment. Nothing is guessed. While any placeholder remains, sepolicy/sepolicy.mk stops the
+# build.
+#
+# <fm_hal_group> is `system` until RD-1 closes (init-selinux.md §4.2, §4.6). It is never AOSP `radio`.
+
+# ---- Character devices ----------------------------------------------------------------------------
+# MCU UART, fytmcud only (SELinux fytmcu_device).
+/dev/ttyS2                0660   root       vendor_fyt_mcu
+# BD32107 / TEF6686 / FAN54015 bus. LibreHU-service receives this OEM group only through its
+# signature permission; RD-1 replaces it with the dedicated FM HAL group if required.
+/dev/i2c-4                0660   root       system_ext_fyt_i2c4
+# MFi chip and GT911 bus; OEM AID from config.fs (system_ext section). [G] SE-4.
+/dev/i2c-3                0660   root       system_ext_fyt_mfi
+# Camera buses and the rest: no userspace client.
+/dev/i2c-0                0600   root       root
+/dev/i2c-1                0600   root       root
+/dev/i2c-2                0600   root       root
+/dev/i2c-5                0600   root       root
+# Reverse trigger: every gpiochip, group camera (CC-C1, CC-L8).
+/dev/gpiochip*            0660   root       camera
+# Unisoc camera nodes (tp2850-camera.md §3.1). /dev/sprd_camera_heap gets a line only if gate
+# C-2-heap finds the node (branch a); branch b uses the AOSP /dev/dma_heap/system rule.
+/dev/sprd_sensor          0660   cameraserver camera
+/dev/sprd_image           0660   cameraserver camera
+# Marlin3 HCI (path A) and the RTL8761 UART (path B only; no domain is granted it on path A).
+/dev/ttyBT0               0660   bluetooth  bluetooth
+/dev/ttyS0                0660   bluetooth  bluetooth
+# Video codecs: no client at AN-1.
+/dev/sprd_vsp             0600   root       root
+/dev/sprd_jpg             0600   root       root
+
+# ---- Block devices (node names; SELinux labels are on the by-name paths in file_contexts) ---------
+# Per-unit, protected and the whole disk keep the AOSP default 0600 root root: no line here.
+/dev/block/mmcblk0p@GEN:S-1:mmcblk0p:l_agdsp@      0640   root   audio    # l_agdsp
+/dev/block/mmcblk0p@GEN:S-1:mmcblk0p:wcnmodem@     0640   root   system   # wcnmodem
+/dev/block/mmcblk0p@GEN:S-1:mmcblk0p:gnssmodem@    0640   root   system   # gnssmodem
+/dev/block/mmcblk0p@GEN:S-1:mmcblk0p:prodnv@       0640   root   system   # prodnv
+/dev/block/mmcblk0p@GEN:S-1:mmcblk0p:socko@        0640   root   system   # socko
+
+# ---- sysfs attributes (device path, attribute, mode, user, group) ---------------------------------
+# [G] UE-1: the pinned ueventd must apply these on `change` or `bind` and accept a `/` in the attribute.
+# fyt_ioctrl emits KOBJ_CHANGE after adding its groups (fyt-board-control.md §6.4).
+/sys/devices/platform/fyt-ioctrl   radio/power     0660   root     system_ext_fyt_i2c4
+/sys/devices/platform/fyt-ioctrl   radio/antenna   0660   root     system_ext_fyt_i2c4
+/sys/devices/platform/fyt-ioctrl   radio/reset     0660   root     system_ext_fyt_i2c4
+/sys/devices/platform/fyt-ioctrl   amp_mute        0660   system   system
+/sys/devices/platform/fyt-ioctrl   dsp_reset       0660   system   system
+# bt_power: path B only, in ueventd.fyt-bt-path-b.rc. On path A the driver mode stays 0444.
+
+# AGDSP boot control (agdsp-audio.md §2.1). [G] SE-1 records the /sys/devices path in A-1.
+/sys@GEN:SE-1:audcp_boot_path@   stop    0220   audio   audio
+/sys@GEN:SE-1:audcp_boot_path@   agdsp   0220   audio   audio
+/sys@GEN:SE-1:audcp_boot_path@   start   0220   audio   audio
+
+# Marlin3 BT rfkill. [G] BT-A1 records the tty-515 device path.
+/sys@GEN:BT-A1:tty515_device_path@/rfkill/rfkill*   state   0660   bluetooth   bluetooth
+
+# Backlight. [G] BL-1 records the parent device path of sprd_backlight.
+/sys@GEN:BL-1:backlight_parent_path@/backlight/sprd_backlight   brightness   0660   system   system

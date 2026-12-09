@@ -1,0 +1,17 @@
+# Vendor device types (init-selinux.md §4.2). Labels in ./file_contexts.
+#
+# Declared by components, not here: fytmcu_device (fytmcud), reverse_gpio_device and sprd_camera_device
+# (reversecam), agdsp_block_device (agdspd). Platform-visible i2c4_device and fyt_mfi_i2c_device are in
+# ../system_ext/public/device.te.
+
+# Character devices with no client at AN-1.
+type fyt_ext_bt_tty_device, dev_type;   # /dev/ttyS0, RTL8761 UART (path B only)
+type fyt_i2c_other_device, dev_type;    # /dev/i2c-{0,1,2,5}
+type fyt_vsp_device, dev_type;          # /dev/sprd_vsp, /dev/sprd_jpg
+
+# Block devices. Writes are neverallowed for every domain (./fyt_neverallow.te).
+type fyt_wcn_block_device, dev_type;       # wcnmodem, gnssmodem: kernel read only
+type fyt_prodnv_block_device, dev_type;    # prodnv: init mounts read-only
+type fyt_socko_block_device, dev_type;     # socko: init mounts read-only
+type fyt_perunit_block_device, dev_type;   # per-unit data: no access at all
+type fyt_protected_block_device, dev_type; # boot chain, stock recovery, whole disk, RPMB: no access

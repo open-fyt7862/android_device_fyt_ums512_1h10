@@ -1,0 +1,34 @@
+# Device genfs_contexts (init-selinux.md §4.3). genfscon matches the /sys/devices path; it does not
+# follow /sys/class links.
+#
+# Component files carry these and they are not repeated here:
+#   reversecam /firmware/devicetree/base/reverse-input; the tp2850 class-device line (left to that
+#              component, recorded once the 5.15 driver binds)
+#
+# Lines containing @GEN:<gate>:<key>@ are generated placeholders filled from the named gate's record
+# (the same key as the matching ueventd.ums512_1h10.rc line, without the /sys prefix). They are never
+# guessed; while any remains, sepolicy.mk stops the build.
+
+# ---- fyt-ioctrl (fyt-board-control.md §6.4) ------------------------------------------------------
+# The directory itself keeps the generic `sysfs` label so librehu_app can reach its two files; every
+# file and subdirectory below gets its own type.
+genfscon sysfs /devices/platform/fyt-ioctrl/radio        u:object_r:sysfs_fyt_radio:s0
+genfscon sysfs /devices/platform/fyt-ioctrl/amp_mute     u:object_r:sysfs_librehu_board:s0
+genfscon sysfs /devices/platform/fyt-ioctrl/dsp_reset    u:object_r:sysfs_librehu_board:s0
+genfscon sysfs /devices/platform/fyt-ioctrl/bt_power     u:object_r:sysfs_fyt_bt_power:s0
+genfscon sysfs /devices/platform/fyt-ioctrl/uevent       u:object_r:sysfs_fyt_ioctrl:s0
+genfscon sysfs /devices/platform/fyt-ioctrl/driver       u:object_r:sysfs_fyt_ioctrl:s0
+genfscon sysfs /devices/platform/fyt-ioctrl/power        u:object_r:sysfs_fyt_ioctrl:s0
+
+# ---- AGDSP boot control (agdsp-audio.md §2.1). [G] SE-1 -----------------------------------------
+genfscon sysfs @GEN:SE-1:audcp_boot_path@                u:object_r:sysfs_audcp_boot:s0
+
+# ---- Marlin3 rfkill. [G] BT-A1 -------------------------------------------------------------------
+genfscon sysfs @GEN:BT-A1:tty515_device_path@/rfkill     u:object_r:sysfs_rfkill_ttybt:s0
+
+# ---- Backlight (AOSP sysfs_leds). [G] BL-1 -------------------------------------------------------
+genfscon sysfs @GEN:BL-1:backlight_parent_path@/backlight/sprd_backlight   u:object_r:sysfs_leds:s0
+
+# ---- eMMC boot-area write protect (SS-F21). [G] S-1 records the /sys/devices paths ---------------
+genfscon sysfs @GEN:S-1:mmcblk0boot0_force_ro_path@      u:object_r:sysfs_fyt_mmc_force_ro:s0
+genfscon sysfs @GEN:S-1:mmcblk0boot1_force_ro_path@      u:object_r:sysfs_fyt_mmc_force_ro:s0
