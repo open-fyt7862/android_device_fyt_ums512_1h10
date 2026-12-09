@@ -73,6 +73,9 @@ def check(unit):
     for f in ("system.prop", "goodix-ts.kl"):
         if not os.path.exists(os.path.join(d, f)):
             problems.append("missing " + f)
+    sp = os.path.join(d, "system.prop")
+    if os.path.exists(sp) and not re.search(r"^ro\.fyt\.mcu_type=\d+$", open(sp).read(), re.M):
+        problems.append("system.prop: ro.fyt.mcu_type=<n> not set (com.syu.ms needs it)")
     return problems
 
 

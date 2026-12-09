@@ -13,7 +13,8 @@ Re-implements the FYT additions to second-stage init found in the stock
  - /oem/app/lsecfota.prop (ro.* only), /oem/app/fyt.prop, /oem/app/config.txt
    (or /fem/app/config.txt), /oem/fota_build.prop, /oem/app/fyt_build.prop
    merged into the boot property map after all stock files (later file wins)
- - sys.fyt.subplatform from sysfs; ro.fyt.mcu_type=1, ro.lsec.i2s_event=1
+ - sys.fyt.subplatform from sysfs; ro.lsec.i2s_event=1 (ro.fyt.mcu_type, also
+   hard-coded in stock init, comes from the unit's system.prop instead)
 
 All of it is a no-op without /sys/fytver. Apply in <lineage>/system/core.
 ---
@@ -34,7 +35,7 @@ diff --git a/init/init.cpp b/init/init.cpp
 diff --git a/init/property_service.cpp b/init/property_service.cpp
 --- a/init/property_service.cpp
 +++ b/init/property_service.cpp
-@@ -892,6 +892,170 @@
+@@ -892,6 +892,171 @@
      }
  }
  
@@ -196,9 +197,10 @@ diff --git a/init/property_service.cpp b/init/property_service.cpp
 +    // (before prop.default). It does not exist on the unit, so it is not ported.
 +
 +    FytSetSubPlatform();
-+    // Hard-coded in stock init (immediates in the binary). Set directly, before
++    // Hard-coded in stock init (an immediate in the binary). Set directly, before
 +    // the map is applied, so a prop-file entry for the same key cannot win.
-+    property_set("ro.fyt.mcu_type", "1");
++    // ro.fyt.mcu_type is also hard-coded in stock init, but differs between units,
++    // so it comes from the unit's system.prop (device/fyt/ums512_1h10/units/).
 +    property_set("ro.lsec.i2s_event", "1");
 +}
 +

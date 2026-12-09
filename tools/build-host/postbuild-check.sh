@@ -146,6 +146,11 @@ done
 [ -f "$P/product/overlay/FytSettingsLabelOverlay.apk" ] \
   && pass "FYT Settings label overlay installed" || info "FYT Settings label overlay not installed (FYT_RENAME_FYT_SETTINGS=false?)"
 grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled.txt" && info "apps-disabled.txt turns off com.syu.gallery" || true
+# MCU type: from the unit's system.prop (patch P0 no longer hard-codes it).
+want=$(sed -n 's/^ro\.fyt\.mcu_type=//p' "$DT/units/$UNIT/system.prop")
+got=$(sed -n 's/^ro\.fyt\.mcu_type=//p' "$P/system/build.prop" | tail -1)
+[ -n "$got" ] && [ "$got" = "$want" ] && pass "ro.fyt.mcu_type=$got in system build.prop (unit $UNIT)" || fail "ro.fyt.mcu_type is '$got' in build.prop, unit says '$want'"
+grep -q 'property_set("ro.fyt.mcu_type"' system/core/init/property_service.cpp && fail "init still hard-codes ro.fyt.mcu_type (old patch P0?)" || pass "init does not hard-code ro.fyt.mcu_type"
 # Build 5: wired CarPlay usb0 policy rules.
 [ -f "$P/system/bin/fyt_usb0_route.sh" ] && pass "fyt_usb0_route.sh installed" || fail "fyt_usb0_route.sh missing"
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'start fyt_usb0_route' \

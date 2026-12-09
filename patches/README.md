@@ -64,7 +64,7 @@ named stock function. I compared the disassembly with the live values in
 | `lsec_setdebuggable()` | `/sys/lsecinfo/debuggable` in 1..9 → `ro.lsec.debuggable=1` **and `ro.debuggable=1`** | `0`, so neither |
 | `fyt_setRotation()` | `/sys/fytver/rotation` ∈ {90,180,270} → `ro.sf.hwrotation=<value>`, else `0`; `/sys/lsecinfo/ubootrotation` ∈ {90,180,270} → `ro.sf.swrotation=<value>`, `360` → `0`, else unset | `0`; `999`, so unset |
 | `property_load_boot_defaults()` | after all AOSP files, into the same map: `/oem/app/lsecfota.prop` (filter `ro.*`), `/oem/app/fyt.prop`, `/oem/app/config.txt` (or `/fem/app/config.txt` if that is missing), `/oem/fota_build.prop`, `/oem/app/fyt_build.prop`. Also `/system/app/app2system.prop` before everything | `fyt.prop` and `config.txt` exist; the other files do not |
-| `setsubPlatform()` + two immediates (same function, before the map is applied) | `/sys/fytver/subplatform` → `sys.fyt.subplatform`; `ro.fyt.mcu_type=1` and `ro.lsec.i2s_event=1` are hard-coded | `1`, `1`, `1` |
+| `setsubPlatform()` + two immediates (same function, before the map is applied) | `/sys/fytver/subplatform` → `sys.fyt.subplatform`; `ro.lsec.i2s_event=1` is hard-coded. Stock also hard-codes `ro.fyt.mcu_type=1`; here it comes from the unit's `system.prop` (units/<unit>/), because it differs between units | `1`, `1`, `1` |
 | `do_mount` | runs `e2fsck` before mounting `by-name/lsecfs` on `/lsecfs` | not ported (optional) |
 | `lsec_backlight_off()` (reboot.cpp) | writes `/sys/fytver/bl_en` at shutdown | not ported (belongs with P4, ACC/power) |
 | `HandlePropertySet` | logs the caller's cmdline when `ro.lsec.cust.info` is set | logging only, not ported |
@@ -83,7 +83,7 @@ gives the stock ordering exactly:
 1. The sysfs-derived `ro.*` values are set before any prop file is applied, so they win.
 2. The `/oem` files go into the same `std::map` as `build.prop`, after it. A later file
    overrides an earlier one, `ro.*` included, as on stock.
-3. `ro.fyt.mcu_type`/`ro.lsec.i2s_event` are set directly before the map is applied.
+3. `ro.lsec.i2s_event` is set directly before the map is applied. `ro.fyt.mcu_type` comes from the unit's `system.prop` through the same map.
 4. All of this happens before `StartPropertyService()` and before any rc action runs, so
    `com.syu.ms` (an app, started long after `boot_completed`'s precursors) always sees the
    values. It reads `ro.fyt.platform` to pick the MCU port (`/dev/ttyS2`) and

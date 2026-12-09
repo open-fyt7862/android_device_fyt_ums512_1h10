@@ -218,7 +218,9 @@ FYT_UNIT_PRODUCT_MANUFACTURER := %(manu)s
            model=prop(sysprop, "ro.product.system.model"), manu=prop(sysprop, "ro.product.system.manufacturer")))
         open(os.path.join(dunit, "system.prop"), "w").write(
             "# Unit props for %s. TODO: copy the ro.fyt.*, sys.fyt.* and persist.fyt.* values from the stock unit's\n"
-            "# getprop, /oem/app/config.txt and /oem/app/fyt.prop (see units/joying-jy-tq160n4g-1/system.prop).\n" % a.unit)
+            "# getprop, /oem/app/config.txt and /oem/app/fyt.prop (see units/joying-jy-tq160n4g-1/system.prop).\n"
+            "# TODO: the MCU type (getprop ro.fyt.mcu_type on the stock unit); the build refuses to run without it.\n"
+            "#ro.fyt.mcu_type=\n" % a.unit)
         shutil.copy(os.path.join(DEV, "units/joying-jy-tq160n4g-1/goodix-ts.kl"), os.path.join(dunit, "goodix-ts.kl"))
         print("unit drafted:", dunit)
         if missing:

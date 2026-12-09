@@ -27,4 +27,9 @@ FYT_PREBUILT_PATH := $(FYT_UNIT_VENDOR_DIR)/prebuilt
 $(foreach v,STOCK_BUILD PANEL DENSITY AAPT_PREF_CONFIG SUPER_SIZE ELABLE_SIZE BOOT_SIZE RECOVERY_SIZE CACHE_SIZE \
     DTBO_SIZE PRODUCT_BRAND PRODUCT_MODEL PRODUCT_MANUFACTURER, \
     $(if $(FYT_UNIT_$(v)),,$(error $(FYT_UNIT_DIR)/unit.mk does not set FYT_UNIT_$(v))))
+
+# com.syu.ms picks its MCU protocol and baud rate from ro.fyt.mcu_type; patch P0 no longer hard-codes it.
+ifeq ($(shell grep -E '^ro\.fyt\.mcu_type=[0-9]+$$' $(FYT_UNIT_DIR)/system.prop),)
+$(error $(FYT_UNIT_DIR)/system.prop must set ro.fyt.mcu_type=<n> (getprop ro.fyt.mcu_type on the stock unit))
+endif
 endif
