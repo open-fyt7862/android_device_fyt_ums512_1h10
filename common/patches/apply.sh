@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Apply the FYT compatibility patches to a LineageOS 17.1 source tree.
 #
-# usage: patches/apply.sh <lineage-root> [--check]
+# usage: common/patches/apply.sh <lineage-root> [--check]
 #   --check   only test that every patch applies (git apply --check), change nothing
 #
 # Each patch is a `git apply` patch against one repo project. They are applied

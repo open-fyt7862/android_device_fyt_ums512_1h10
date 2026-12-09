@@ -3,11 +3,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 #
+# One lunch target per unit: units/<unit>/lineage_<unit>.mk  ->  lunch lineage_<unit>-userdebug
 
-PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_ums512_1h10.mk
+FYT_PRODUCT_MAKEFILES := $(sort $(wildcard $(LOCAL_DIR)/units/*/lineage_*.mk))
+
+PRODUCT_MAKEFILES := $(FYT_PRODUCT_MAKEFILES)
 
 COMMON_LUNCH_CHOICES := \
-    lineage_ums512_1h10-userdebug \
-    lineage_ums512_1h10-user \
-    lineage_ums512_1h10-eng
+    $(foreach p,$(notdir $(basename $(FYT_PRODUCT_MAKEFILES))),$(p)-userdebug $(p)-user $(p)-eng)

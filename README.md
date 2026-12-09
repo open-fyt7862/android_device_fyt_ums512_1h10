@@ -59,27 +59,26 @@ build guides for the host setup.
    your own official firmware package:
 
    ```bash
-   vendor/fyt/ums512_1h10/prebuilt/fetch-images.sh --unit joying-jy-tq160n4g-1
-   vendor/fyt/ums512_1h10/prebuilt/fetch-images.sh --unit joying-jy-tq160n4g-1 --from "<official firmware>.zip"
+   vendor/fyt/ums512_1h10/prebuilt/fetch-images.sh --unit joying_jy_tq160n4g_1
+   vendor/fyt/ums512_1h10/prebuilt/fetch-images.sh --unit joying_jy_tq160n4g_1 --from "<official firmware>.zip"
    ```
 
 3. **Apply the framework patches** (staged with `git apply --index`, undo with `git reset --hard` in each project):
 
    ```bash
-   device/fyt/ums512_1h10/patches/apply.sh "$PWD"
+   device/fyt/ums512_1h10/common/patches/apply.sh "$PWD"
    ```
 
-   See [`patches/README.md`](patches/README.md) for what each patch does.
+   See [`common/patches/README.md`](common/patches/README.md) for what each patch does.
 
 4. **Optional build settings:** put the variables you want to change into
-   `device/fyt/ums512_1h10/fyt-config.local.mk` (git-ignored). Defaults are in [`fyt-config.mk`](fyt-config.mk):
+   `device/fyt/ums512_1h10/fyt-config.local.mk` (git-ignored). Defaults are in [`common/fyt-config.mk`](common/fyt-config.mk). The unit is not a setting here: it comes from the lunch target (step 5).
 
    | Variable | Default | What it does |
    |---|---|---|
-   | `FYT_UNIT` | `joying-jy-tq160n4g-1` | which head unit to build for: a folder in [`units/`](units/README.md) |
    | `FYT_LAUNCHER` | `launcher3` | home app: FYT's plain Launcher3 (install any launcher you like and pick it as home), or `librehu` for the [LibreHU launcher](https://github.com/LibreHU/LibreHU-Launcher-App) (run `prebuilt/fetch-librehu.sh` first). FYT's car launcher is turned off either way |
    | `FYT_REMOVE_LINEAGE_APPS` | `AudioFX Camera2` | LineageOS apps left out of the image (module names). The reverse camera is FYT's own and isn't affected |
-   | `FYT_DISABLED_APPS_FILE` | [`fyt-apps-disabled.txt`](fyt-apps-disabled.txt) | FYT apps turned off at first boot (gallery, music, navi shortcut, GPS-uploading weather service, ...). Reversible with `adb shell pm enable <pkg>` |
+   | `FYT_DISABLED_APPS_FILE` | `units/<unit>/apps-disabled.txt` | FYT apps turned off at first boot for this unit, on top of the shared [`common/fyt-apps-disabled.txt`](common/fyt-apps-disabled.txt) (gallery, music, navi shortcut, GPS-uploading weather service, ...). Reversible with `adb shell pm enable <pkg>` |
    | `FYT_RENAME_FYT_SETTINGS` | `true` | FYT's settings app shows as "FYT Settings" next to LineageOS's "Settings" |
    | `FYT_DEV_ACCESS` | `false` | ADB at boot and Wi-Fi ADB on port 5555, for development only |
 
@@ -87,9 +86,12 @@ build guides for the host setup.
 
    ```bash
    source build/envsetup.sh
-   lunch lineage_ums512_1h10-userdebug
+   lunch lineage_joying_jy_tq160n4g_1-userdebug   # lineage_<unit>-userdebug, one per folder in units/
    mka bacon
    ```
+
+   Every unit keeps the device name `ums512_1h10` (FYT recovery only installs packages for it), so the output is
+   always in `out/target/product/ums512_1h10/`.
 
    [`tools/build-host/build.sh`](tools/build-host/build.sh) then re-makes the OTA without LineageOS's backuptool
    step, which FYT recovery doesn't need. `tools/build-host/` is the author's Windows + WSL setup; read the
@@ -102,8 +104,8 @@ LineageOS OTA into a stick folder. It swaps in FYT's official `update-binary` fr
 re-signs the package with your key, and refuses a package that writes anything other than `boot` and `super`.
 
 - **First install:** a stick with `updatecfg.txt`, so recovery wipes `/data`. Stock app data doesn't boot on LineageOS.
-- **Updates:** `build_sticks.py lineage --unit <brand-model> --no-wipe` keeps `/data`.
-- **Back to stock:** `build_sticks.py restore --unit <brand-model>` builds a stick from that unit's pinned official package. It writes only `boot` and
+- **Updates:** `build_sticks.py lineage --unit <brand_model> --no-wipe` keeps `/data`.
+- **Back to stock:** `build_sticks.py restore --unit <brand_model>` builds a stick from that unit's pinned official package. It writes only `boot` and
   `super`, never the bootloader chain or modems.
 - **Getting into recovery:** a stick is read only when the unit boots into recovery. On this unit the side POWER
   key mutes, so there is no power menu. Use `adb shell svc power reboot recovery`, which needs ADB: build with
@@ -118,15 +120,18 @@ anyone can sign a package your unit will install. Use your own key for anything 
 
 | Path | What it is |
 |---|---|
-| `BoardConfig.mk`, `device.mk`, `lineage_ums512_1h10.mk` | board and product config; stock kernel, DTB and vendor from the vendor repo |
-| `fyt-config.mk`, `fyt-unit.mk` | build options (defaults; override in `fyt-config.local.mk`) and the loader for the selected unit |
-| `units/<unit>/` | everything specific to one head unit: [`units/README.md`](units/README.md) |
-| `init/init.fyt.rc` | FYT init behaviour LineageOS lacks: Wi-Fi seed, first-boot setup, reverse camera start, CarPlay `usb0` routes |
-| `rootdir/bin/` | the scripts `init.fyt.rc` runs |
-| `overlay/` | framework config for a head unit (no lock screen, no battery warnings, POWER key does nothing while on) |
-| `patches/` | patches for `system/core`, `system/sepolicy` and `frameworks/base`, applied by `patches/apply.sh` |
-| `proprietary-files.txt`, `extract-files.sh`, `setup-makefiles.sh` | the FYT blob template (no pins) and how to regenerate a unit in the vendor repo (`--unit <name>`) |
-| `releasetools.py` | OTA hook: writes the stock `vendor` and `elable` into super, like the stock OTA |
+| `BoardConfig.mk`, `AndroidProducts.mk` | entry points: load the unit picked by the lunch target, then the shared board config; one lunch target per `units/<unit>/lineage_<unit>.mk` |
+| `common/` | everything shared by FYT 6315 units (like a LineageOS `-common` tree) |
+| `common/BoardConfigCommon.mk`, `common/common.mk` | shared board and product config; stock kernel, DTB and vendor from the vendor repo |
+| `common/fyt-config.mk`, `common/fyt-unit.mk` | build options (defaults; override in `fyt-config.local.mk` at the top of this repo) and the unit loader |
+| `common/init/init.fyt.rc` | FYT init behaviour LineageOS lacks: Wi-Fi seed, first-boot setup, reverse camera start, CarPlay `usb0` routes |
+| `common/rootdir/bin/` | the scripts `init.fyt.rc` runs |
+| `common/overlay/` | framework config for a head unit (no lock screen, no battery warnings, POWER key does nothing while on) |
+| `common/patches/` | patches for `system/core`, `system/sepolicy` and `frameworks/base`, applied by `common/patches/apply.sh` |
+| `common/proprietary-files.txt`, `extract-files.sh`, `setup-makefiles.sh` | the FYT blob template (no pins) and how to regenerate a unit in the vendor repo (`--unit <name>`) |
+| `common/releasetools.py` | OTA hook: writes the stock `vendor` and `elable` into super, like the stock OTA |
+| `units/<unit>/` | everything specific to one head unit, incl. its lunch file: [`units/README.md`](units/README.md) |
+| `prebuilt/` | your own opt-in files (ADB keys, Wi-Fi seed, LibreHU APK); contents git-ignored |
 | `tools/` | build-host scripts, stick builder (`--unit`), `tools/unit/new-unit.py` and `check-unit.py`, on-unit test scripts |
 
 ## Hardware this tree assumes
@@ -137,7 +142,7 @@ says, for each one, whether FYT's own software detects it at runtime or this tre
 | Hardware | Joying unit | Detected at runtime by FYT software? | Hardcoded in this tree |
 |---|---|---|---|
 | Camera decoder | TP2850 (CVBS/AHD) | **Yes.** `nativecamera` (started by `init.fyt.rc`) probes TP2850, TP2854, TP2815, PR2000, TW9992, LT8918 and others, and sets `sys.fyt.*video_ic` and the CVBS frame size. `com.syu.us` picks its picture settings from that prop | Nothing functional. Comments and `tools/unit/reverse-cam-test.sh` describe the TP2850 case |
-| Bluetooth | type 1: FYT's own `blink` stack on a separate module, not Android Bluetooth | Read from `/oem/app/config.txt` at boot (patch P0, as stock init does) | `sys.fyt.bluetooth_type=1` in the unit's `system.prop`; Android Bluetooth off by default (`overlay/.../SettingsProvider`, generic); `com.syu.ps`, the glue for type 0 (Android Bluetooth) units, is turned off in the shared `fyt-apps-disabled.txt`. **A type 0 unit needs its own disabled-apps list and Bluetooth default (untested)** |
+| Bluetooth | type 1: FYT's own `blink` stack on a separate module, not Android Bluetooth | Read from `/oem/app/config.txt` at boot (patch P0, as stock init does) | `sys.fyt.bluetooth_type=1` in the unit's `system.prop`; Android Bluetooth off by default (`overlay/.../SettingsProvider`, generic); `com.syu.ps`, the glue for type 0 (Android Bluetooth) units, is turned off in this unit's `apps-disabled.txt`. **A type 0 unit leaves it out and needs its own Bluetooth default (untested)** |
 | FM tuner | NXP TEF6686 | **Yes.** `sqlwarn` probes the audio and radio chips at boot; the tuner module ships in the unit's `socko.img` | Only that LineageOS's FMRadio app is left out, because its `libfmjni` collides with FYT's (any tuner) |
 | MCU | type 1 on `/dev/ttyS2` | **No.** Stock init hardcodes it, and `com.syu.ms` picks its protocol and baud rate from `ro.fyt.mcu_type` | `ro.fyt.mcu_type` in the unit's `system.prop` only (required: the build stops without it). Patch P0 does not hard-code it, unlike stock init |
 | Side touch keys | goodix-ts codes 250/251 | No | `units/<unit>/goodix-ts.kl` |
@@ -146,7 +151,7 @@ says, for each one, whether FYT's own software detects it at runtime or this tre
 
 Generic for every `ums512_1h10` unit: the `usb0` CarPlay routes (the interface index is read at runtime),
 `LsecPower` (UMS512 USB sysfs path), the `nativecamera` start, the USB gadget config, the doze fix, patches P0 to P4,
-`releasetools.py` and the stick builder.
+`common/releasetools.py` and the stick builder.
 
 ## Porting to another FYT 6315 unit
 
@@ -178,17 +183,17 @@ The official firmware package for your unit must contain `6315_1.zip` and `lsec6
 ### Making the unit
 
 ```bash
-device/fyt/ums512_1h10/tools/unit/new-unit.py "<official firmware>.zip" <brand-model>
+device/fyt/ums512_1h10/tools/unit/new-unit.py "<official firmware>.zip" <brand_model>
 ```
 
 It extracts the stock kernel, DTB, `dtbo.img`, `vendor.img`, `elable.img` and `socko.img` with their SHA-256, pins
-the shared blob list to your firmware, and drafts `unit.mk` from the package. Then:
+the shared blob list to your firmware, and drafts the unit's `BoardConfig.mk`, `device.mk` and lunch file `lineage_<brand_model>.mk`. Use lower case, digits and underscores in the name (it becomes the lunch target). Then:
 
-1. Fill in the `TODO` lines in `units/<brand-model>/unit.mk` (panel, partition sizes) and `system.prop` (your
+1. Fill in the `TODO` lines in `units/<brand_model>/BoardConfig.mk` (panel, partition sizes) and `system.prop` (your
    unit's `ro.fyt.*`, `sys.fyt.*` and `persist.fyt.*` values). Check `goodix-ts.kl` with `getevent -lt`.
-2. `device/fyt/ums512_1h10/extract-files.sh --unit <brand-model> vendor/fyt/ums512_1h10/units/<brand-model>/prebuilt/system.img`
-3. `device/fyt/ums512_1h10/tools/unit/check-unit.py <brand-model>`
-4. Build with `FYT_UNIT := <brand-model>` in `fyt-config.local.mk`. `tools/build-host/postbuild-check.sh` must pass.
+2. `device/fyt/ums512_1h10/extract-files.sh --unit <brand_model> vendor/fyt/ums512_1h10/units/<brand_model>/prebuilt/system.img`
+3. `device/fyt/ums512_1h10/tools/unit/check-unit.py <brand_model>`
+4. Build with `lunch lineage_<brand_model>-userdebug`. `tools/build-host/postbuild-check.sh` must pass.
 
 Blobs listed in the template but missing from your firmware are commented out in your unit's list and reported.
 Look at each one before you build.
@@ -205,13 +210,13 @@ Look at each one before you build.
 ### Keep a way back to stock
 
 1. Before flashing anything, make a restore stick from your own official package:
-   `tools/ota/build_sticks.py restore --unit <brand-model> --pkg "<official firmware>.zip" --out sticks/restore`.
+   `tools/ota/build_sticks.py restore --unit <brand_model> --pkg "<official firmware>.zip" --out sticks/restore`.
 2. Test that stick once on stock (with `--no-wipe` it changes nothing) so you know it is accepted.
 3. Keep the backup from "What to collect first" off the unit.
 
 ### Adding your unit to this repo
 
-Open a pull request with `units/<brand-model>/` in this repo and the matching `units/<brand-model>/` (without
+Open a pull request with `units/<brand_model>/` in this repo and the matching `units/<brand_model>/` (without
 `vendor.img` and `socko.img`) in the vendor repo, and say which features you tested. The large images go into a
 vendor repo release named in `prebuilt/release.txt`.
 
@@ -219,7 +224,7 @@ vendor repo release named in `prebuilt/release.txt`.
 
 TEYES, QF and other UIS7862 head units that are not FYT 6315 boards are out of scope: they don't run `com.syu.ms`
 or FYT recovery, so most of this tree doesn't apply. Parts that may be reusable there: the UMS512 super partition
-handling in `BoardConfig.mk` and `releasetools.py`; the `usb0` IPv6 routing fix (`rootdir/bin/fyt_usb0_route.sh`),
+handling in `common/BoardConfigCommon.mk` and `common/releasetools.py`; the `usb0` IPv6 routing fix (`common/rootdir/bin/fyt_usb0_route.sh`),
 which any wired CarPlay over NCM on stock Android `netd` needs; the doze finding in `fyt_firstboot.sh`; and patch
 P0d (no permission review for old system apps).
 

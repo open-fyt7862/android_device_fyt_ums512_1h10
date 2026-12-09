@@ -7,7 +7,7 @@
 # Evidence keys: see BoardConfig.mk header.
 #
 
-LOCAL_PATH := device/fyt/ums512_1h10
+LOCAL_PATH := device/fyt/ums512_1h10/common
 
 # Launched with Android 10 (vendor build.prop ro.product.first_api_level=29).
 PRODUCT_SHIPPING_API_LEVEL := 29
@@ -15,10 +15,10 @@ PRODUCT_SHIPPING_API_LEVEL := 29
 # Dynamic partitions, non-A/B, no retrofit (R07, LPD).
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 
-# Build options and the selected unit (FYT_UNIT, units/<unit>/unit.mk).
+# Build options and the unit selected by the lunch target (units/<unit>/BoardConfig.mk).
 include $(LOCAL_PATH)/fyt-unit.mk
 
-# Display: the unit's panel and density (unit.mk; the density itself is in the stock vendor build.prop).
+# Display: the unit's panel and density (units/<unit>/BoardConfig.mk; the density itself is in the stock vendor build.prop).
 PRODUCT_AAPT_CONFIG := normal large
 PRODUCT_AAPT_PREF_CONFIG := $(FYT_UNIT_AAPT_PREF_CONFIG)
 
@@ -28,8 +28,8 @@ DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
 # Optional ADB key baked in (userdebug builds only): put your ~/.android/adbkey.pub in prebuilt/adb_keys
 # (git-ignored, one public key per line) so ADB works right after a /data wipe without tapping "Allow".
-ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/adb_keys),)
-PRODUCT_ADB_KEYS := $(LOCAL_PATH)/prebuilt/adb_keys
+ifneq ($(wildcard $(FYT_DEVICE_PATH)/prebuilt/adb_keys),)
+PRODUCT_ADB_KEYS := $(FYT_DEVICE_PATH)/prebuilt/adb_keys
 endif
 
 # -----------------------------------------------------------------------------
@@ -62,15 +62,11 @@ PRODUCT_COPY_FILES += \
 
 # Home Wi-Fi seed (bring-up). prebuilt/wifi/WifiConfigStore.xml is git-ignored (it holds the network
 # password); config.fs makes it 0600 root on the system image so apps can't read it.
-ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/wifi/WifiConfigStore.xml),)
+ifneq ($(wildcard $(FYT_DEVICE_PATH)/prebuilt/wifi/WifiConfigStore.xml),)
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/bin/fyt_wifi_seed.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/fyt_wifi_seed.sh \
-    $(LOCAL_PATH)/prebuilt/wifi/WifiConfigStore.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/WifiConfigStore.xml
+    $(FYT_DEVICE_PATH)/prebuilt/wifi/WifiConfigStore.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/WifiConfigStore.xml
 endif
-
-# Side touch keys (goodix-ts 250/251) as AOSP HOME/BACK until P3/P5a.
-PRODUCT_COPY_FILES += \
-    $(FYT_UNIT_DIR)/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl
 
 # Hard-wired unit: car apps and the launcher out of Doze / app standby.
 PRODUCT_COPY_FILES += \
@@ -82,7 +78,7 @@ PRODUCT_COPY_FILES += \
 # Home app. FYT_LAUNCHER=librehu: the LibreHU launcher ('main' edition), fetched by prebuilt/fetch-librehu.sh
 # (pinned sha256 and certificate, git-ignored), privileged permissions allowlisted.
 ifeq ($(FYT_LAUNCHER),librehu)
-ifeq ($(wildcard $(LOCAL_PATH)/prebuilt/librehu/LibreHU-Launcher.apk),)
+ifeq ($(wildcard $(FYT_DEVICE_PATH)/prebuilt/librehu/LibreHU-Launcher.apk),)
 $(error FYT_LAUNCHER=librehu but prebuilt/librehu/LibreHU-Launcher.apk is missing: run prebuilt/fetch-librehu.sh)
 endif
 PRODUCT_PACKAGES += \
@@ -138,7 +134,6 @@ PRODUCT_PACKAGES += \
 # -----------------------------------------------------------------------------
 # Proprietary FYT system files (extract-files.sh -> vendor/fyt/ums512_1h10)
 # -----------------------------------------------------------------------------
-$(call inherit-product, $(FYT_UNIT_VENDOR_DIR)/ums512_1h10-vendor.mk)
 
 # AOSP libusb replaces FYT's copy (same path, AOSP module wins). Needed by carlink's libcps_7862 /
 # libcarplay_plugin_* (docs:fyt-software/firmware-inventory.md).

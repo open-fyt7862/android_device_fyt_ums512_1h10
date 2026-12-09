@@ -1,13 +1,15 @@
 # units/: one folder per head unit
 
 Everything that differs between FYT 6315 head units lives here. The rest of the device tree is shared. The build
-uses the unit named by `FYT_UNIT` (default `joying-jy-tq160n4g-1`, set in `fyt-config.local.mk`), and that unit's
-stock binaries in `vendor/fyt/ums512_1h10/units/<unit>/` (vendor repo).
+uses the unit named by the lunch target (`lunch lineage_<unit>-userdebug`; `common/fyt-unit.mk` strips the
+`lineage_` prefix), and that unit's stock binaries in `vendor/fyt/ums512_1h10/units/<unit>/` (vendor repo).
 
 | File | What it holds |
 |---|---|
-| `unit.mk` | the `FYT_UNIT_*` variables below |
-| `proprietary-files.txt` | the shared blob template (`../proprietary-files.txt`) with this unit's sha1 pins |
+| `BoardConfig.mk` | the `FYT_UNIT_*` variables below |
+| `device.mk` | this unit's product files (key layout) and the inherit of its vendor makefile |
+| `lineage_<unit>.mk` | the lunch target: shared `common/common.mk`, this unit's `device.mk`, LineageOS config, product identity |
+| `proprietary-files.txt` | the shared blob template (`../../common/proprietary-files.txt`) with this unit's sha1 pins |
 | `system.prop` | unit props added to `/system/build.prop`: FYT platform values, MCU type, Bluetooth type, `/oem` config values, bezel overscan |
 | `goodix-ts.kl` | key layout for this unit's touch-controller side keys |
 | `apps-disabled.txt` | packages disabled only for this unit, such as Bluetooth glue selected by its hardware type |
@@ -16,9 +18,9 @@ Vendor repo, `units/<unit>/`: `PROVENANCE.json`; `proprietary/` (the blobs); gen
 (kernel, DTB, `dtbo.img`, `elable.img`, `vendor.img`, `socko.img`, `SHA256SUMS`, `release.txt` naming the GitHub
 release that holds the large images).
 
-## unit.mk variables
+## BoardConfig.mk variables
 
-All are required; the build stops if one is empty (`fyt-unit.mk`), and `tools/unit/check-unit.py` checks them too.
+All are required; the build stops if one is empty (`common/fyt-unit.mk`), and `tools/unit/check-unit.py` checks them too.
 
 | Variable | Joying value | Used for |
 |---|---|---|
@@ -32,13 +34,18 @@ All are required; the build stops if one is empty (`fyt-unit.mk`), and `tools/un
 
 ## Adding a unit
 
+Unit names are `brand_model` in lower case letters, digits and underscores (`joying_jy_tq160n4g_1`): the name is
+part of the lunch target, and lunch names cannot contain dashes. `PRODUCT_DEVICE` stays `ums512_1h10` for every
+unit, because FYT recovery checks it.
+
 See the README section "Porting to another FYT 6315 unit". In short:
 
 ```bash
-device/fyt/ums512_1h10/tools/unit/new-unit.py "<official firmware>.zip" <brand-model>
-# fill in the TODO lines in units/<brand-model>/unit.mk and system.prop
-device/fyt/ums512_1h10/extract-files.sh --unit <brand-model> vendor/fyt/ums512_1h10/units/<brand-model>/prebuilt/system.img
-device/fyt/ums512_1h10/tools/unit/check-unit.py <brand-model>
+device/fyt/ums512_1h10/tools/unit/new-unit.py "<official firmware>.zip" <brand_model>
+# fill in the TODO lines in units/<brand_model>/BoardConfig.mk and system.prop
+device/fyt/ums512_1h10/extract-files.sh --unit <brand_model> vendor/fyt/ums512_1h10/units/<brand_model>/prebuilt/system.img
+device/fyt/ums512_1h10/tools/unit/check-unit.py <brand_model>
 # Before a build or promotion, after fetching the large images:
-device/fyt/ums512_1h10/tools/unit/check-unit.py --require-images <brand-model>
+device/fyt/ums512_1h10/tools/unit/check-unit.py --require-images <brand_model>
+lunch lineage_<brand_model>-userdebug
 ```

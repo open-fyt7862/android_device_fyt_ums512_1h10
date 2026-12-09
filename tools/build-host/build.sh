@@ -10,7 +10,8 @@ cd ~/android/lineage
   echo "== build start $(date)"
   set +u  # envsetup.sh and lunch use unset variables
 source build/envsetup.sh
-  lunch lineage_ums512_1h10-userdebug
+  # Lunch target: lineage_<unit>-userdebug (units/<unit>/ in the device repo).
+  lunch "${FYT_LUNCH:-lineage_joying_jy_tq160n4g_1-userdebug}"
   P=out/target/product/ums512_1h10
   mkdir -p $P && touch $P/.fyt-build-start  # target-files must be newer than this to be used below
   mka bacon -j8  # 16 GB WSL limit; raise once .wslconfig allows more RAM

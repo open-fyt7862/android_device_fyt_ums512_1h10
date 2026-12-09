@@ -8,7 +8,7 @@ from the official firmware) and updatecfg.txt with ONLY "twipe_data" (wipe /data
            update-binary replaced by FYT's official one and re-signed with the AOSP testkey. Refuses an OTA
            that isn't testkey-signed, writes a raw partition other than boot, or runs a program.
   restore  The selected unit's stock boot + super (system, product, vendor, elable), taken from the exact
-           official package pinned by `units/<unit>/unit.mk` and re-signed with the AOSP testkey. Unlike the
+           official package pinned by `units/<unit>/BoardConfig.mk` and re-signed with the AOSP testkey. Unlike the
            official 6315_1.zip it does NOT write the bootloader chain (spl/uboot/sml/tos/teecfg), dtbo, modems,
            NV (nvmerge) or socko, and does not run SetDeviceOemUIRotation. Reviews 2026-12-08: boot-flash F8,
            first-boot red team risk 5. The official images are byte-identical to the selected unit's recorded
@@ -124,8 +124,8 @@ def sign_in_place(path, key, cert):
 
 
 def unit_value(unit, key):
-    """Read one required FYT_UNIT_* value from the selected unit's unit.mk."""
-    mk = os.path.join(HERE, "../../units", unit, "unit.mk")
+    """Read one required FYT_UNIT_* value from the selected unit's BoardConfig.mk."""
+    mk = os.path.join(HERE, "../../units", unit, "BoardConfig.mk")
     if not os.path.exists(mk):
         sys.exit("no unit %s (%s)" % (unit, mk))
     m = re.search(r"^FYT_UNIT_%s\s*:?=\s*(\S.*)$" % re.escape(key), open(mk).read(), re.M)

@@ -17,7 +17,7 @@ include $(LOCAL_PATH)/fyt-unit.mk
 # releasetools.py picks it up and writes it to super like the stock OTA does.
 # -----------------------------------------------------------------------------
 # The image is in the vendor repo; add-radio-file takes a path relative to LOCAL_PATH.
-$(call add-radio-file,../../../$(FYT_PREBUILT_PATH)/elable.img)
+$(call add-radio-file,../../../../$(FYT_PREBUILT_PATH)/elable.img)
 
 # -----------------------------------------------------------------------------
 # /system symlinks present in stock system.img (device/fyt/ums512_1h10/proprietary-files.txt header;
@@ -69,7 +69,7 @@ include $(CLEAR_VARS)
 LOCAL_MODULE := LibreHULauncher
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_SUFFIX := $(COMMON_ANDROID_PACKAGE_SUFFIX)
-LOCAL_SRC_FILES := prebuilt/librehu/LibreHU-Launcher.apk
+LOCAL_SRC_FILES := ../prebuilt/librehu/LibreHU-Launcher.apk
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_PRIVILEGED_MODULE := true
 LOCAL_DEX_PREOPT := false

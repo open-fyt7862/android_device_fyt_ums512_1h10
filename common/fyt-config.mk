@@ -11,11 +11,8 @@
 #   FYT_LAUNCHER := librehu
 #   FYT_REMOVE_LINEAGE_APPS := AudioFX
 #
-# Read by BoardConfig.mk, device.mk and Android.mk (each includes it), so it may only set FYT_* variables.
-
-# Which head unit to build for: a folder under units/ (unit.mk, pinned blobs, props) with its stock binaries in
-# vendor/fyt/ums512_1h10/units/<unit>/. See README.md "Porting to another FYT 6315 unit".
-FYT_UNIT ?= joying-jy-tq160n4g-1
+# Read through common/fyt-unit.mk (board, product and Android.mk), so it may only set FYT_* variables.
+# The unit is not set here: it comes from the lunch target (lunch lineage_<unit>-userdebug).
 
 # true: ADB enabled at boot and Wi-Fi ADB on port 5555 (system-dev.prop). For development only.
 FYT_DEV_ACCESS ?= false

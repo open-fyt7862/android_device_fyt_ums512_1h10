@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Unit: Joying JY-TQ160N4G-1 (Toyota Corolla 2017-2019 fit), FYT 6315, stock FYT build 35420.
-# Selected with FYT_UNIT := joying-jy-tq160n4g-1 (the default). See units/README.md for every variable.
+# Selected by lunch lineage_joying_jy_tq160n4g_1-userdebug. See units/README.md for every variable.
 # Values come from the official package "Android 10.0 1024X600 1280X720 2023.8.31.zip" and a stock unit.
 
 # Stock FYT build the blob pins and images belong to (post-build-incremental in the official 6315_1.zip).

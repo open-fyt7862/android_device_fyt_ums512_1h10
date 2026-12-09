@@ -8,9 +8,13 @@ set -uo pipefail
 TOP=~/android/lineage
 P=$TOP/out/target/product/ums512_1h10
 DT=$TOP/device/fyt/ums512_1h10
-# Unit: FYT_UNIT from the environment, else from fyt-config.local.mk, else the default in fyt-config.mk.
-UNIT=${FYT_UNIT:-$(sed -nE 's/^FYT_UNIT[[:space:]]*:?=[[:space:]]*//p' "$DT/fyt-config.local.mk" 2>/dev/null | tail -1)}
-UNIT=${UNIT:-$(sed -nE 's/^FYT_UNIT[[:space:]]*\?=[[:space:]]*//p' "$DT/fyt-config.mk" | tail -1)}
+# Unit: FYT_UNIT from the environment, else the lunch target (TARGET_PRODUCT), else the built product
+# (ro.build.product is the device; the product name is in system/build.prop as ro.product.system.name).
+UNIT=${FYT_UNIT:-}
+[ -n "$UNIT" ] || { [ -n "${TARGET_PRODUCT:-}" ] && UNIT=${TARGET_PRODUCT#lineage_}; }
+[ -n "$UNIT" ] || UNIT=$(sed -n 's/^ro\.product\.system\.name=lineage_//p' "$P/system/build.prop" 2>/dev/null)
+[ -d "$DT/units/$UNIT" ] || { echo "FAIL  unknown unit '$UNIT' (set FYT_UNIT or lunch first)"; exit 1; }
+echo "INFO  unit $UNIT"
 VP=$TOP/vendor/fyt/ums512_1h10/units/$UNIT/prebuilt   # the unit's stock kernel, DTB, vendor.img (vendor repo)
 OTA=${1:-$P/fyt-lineage-ota.zip}
 W=$(mktemp -d)

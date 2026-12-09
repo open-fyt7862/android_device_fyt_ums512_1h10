@@ -4,14 +4,17 @@
 """Make a unit for this device tree from an official FYT 6315 firmware package.
 
 usage:
-  new-unit.py <official firmware zip> <unit-name>      # images, pinned blob list, unit.mk draft
+  new-unit.py <official firmware zip> <unit-name>      # images, pinned blob list, unit makefile drafts
   new-unit.py --images-only --out <dir> <official zip>  # just the stock images (+ check SHA256SUMS in <dir>)
 
 Writes, for a new unit:
   vendor/fyt/ums512_1h10/units/<unit>/prebuilt/   kernel, dtb/ums512_1h10.dtb, dtbo.img, vendor.img, elable.img,
                                                   socko.img, SHA256SUMS
   device/fyt/ums512_1h10/units/<unit>/            proprietary-files.txt (template + this firmware's sha1 pins),
-                                                  unit.mk (draft: fill in the TODO lines), system.prop (draft)
+                                                  BoardConfig.mk (draft: fill in the TODO lines), device.mk,
+                                                  lineage_<unit>.mk (lunch target), system.prop (draft)
+The unit name is lower case letters, digits and underscores (brand_model, e.g. joying_jy_tq160n4g_1); it
+becomes the lunch target lineage_<unit>-userdebug.
 Then run device/fyt/ums512_1h10/extract-files.sh --unit <unit> <vendor dir>/units/<unit>/prebuilt/system.img.
 
 Linux only (reads ext4 images with debugfs from e2fsprogs). Needs the Python "brotli" module or the brotli
@@ -134,7 +137,7 @@ def pin_list(system_img, out):
     """Template proprietary-files.txt with this firmware's sha1 pins; returns missing entries."""
     tmp = tempfile.mkdtemp()
     lines, missing = [], []
-    for line in open(os.path.join(DEV, "proprietary-files.txt")).read().splitlines():
+    for line in open(os.path.join(DEV, "common", "proprietary-files.txt")).read().splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             lines.append(line); continue
         src = line.lstrip("-").split(";")[0].split(":")[0]
@@ -176,8 +179,8 @@ def main():
             else:
                 open(known, "w").write("\n".join(sums) + "\n")
             return
-        if not a.unit or not re.match(r"^[a-z0-9][a-z0-9-]{2,62}[a-z0-9]$", a.unit):
-            die("give a unit name like joying-jy-tq160n4g-1 (lower case, digits, dashes)")
+        if not a.unit or not re.match(r"^[a-z0-9]+(_[a-z0-9]+)+$", a.unit) or len(a.unit) > 64:
+            die("give a unit name like joying_jy_tq160n4g_1 (brand_model: lower case, digits, underscores)")
         dunit, vunit = os.path.join(DEV, "units", a.unit), os.path.join(VEN, "units", a.unit)
         for d in (dunit, vunit):
             if os.path.exists(d):
@@ -214,7 +217,13 @@ def main():
         density = prop(venprop, "ro.sf.lcd_density")
         dpi = {"120": "ldpi", "160": "mdpi", "213": "tvdpi", "240": "hdpi", "320": "xhdpi"}.get(density, "mdpi")
         fw = os.path.basename(a.package)
-        open(os.path.join(dunit, "unit.mk"), "w").write("""# Unit %(u)s, drafted by tools/unit/new-unit.py from %(fw)s. Fill in every TODO.
+        open(os.path.join(dunit, "BoardConfig.mk"), "w").write("""#
+# Copyright (C) 2026 The LineageOS Project
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Unit %(u)s, drafted by tools/unit/new-unit.py from %(fw)s. Fill in every TODO.
+# Selected by lunch lineage_%(u)s-userdebug. See units/README.md for every variable.
 FYT_UNIT_STOCK_BUILD := %(build)s
 FYT_UNIT_FIRMWARE := %(fw)s
 FYT_UNIT_FIRMWARE_SHA256 := %(fwsha)s
@@ -234,6 +243,30 @@ FYT_UNIT_PRODUCT_MANUFACTURER := %(manu)s
 """ % dict(u=a.unit, fw=fw, build=build, fwsha=sha(a.package, "sha256"), density=density, dpi=dpi, group=group,
            elable=size("elable"), brand=prop(sysprop, "ro.product.system.brand"),
            model=prop(sysprop, "ro.product.system.model"), manu=prop(sysprop, "ro.product.system.manufacturer")))
+        header = "#\n# Copyright (C) 2026 The LineageOS Project\n#\n# SPDX-License-Identifier: Apache-2.0\n#\n"
+        open(os.path.join(dunit, "device.mk"), "w").write(header + (
+            "# Product files specific to unit %(u)s (drafted by tools/unit/new-unit.py).\n\n"
+            "PRODUCT_COPY_FILES += \\\n"
+            "    $(FYT_UNIT_DIR)/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl\n\n"
+            "# This unit's FYT blobs (vendor repo, units/%(u)s/).\n"
+            "$(call inherit-product, $(FYT_UNIT_VENDOR_DIR)/ums512_1h10-vendor.mk)\n") % dict(u=a.unit))
+        open(os.path.join(dunit, "lineage_%s.mk" % a.unit), "w").write(header + (
+            "# Lunch target for unit %(u)s: lunch lineage_%(u)s-userdebug\n\n"
+            "# 64-bit primary + 32-bit secondary zygote: com.syu.* apps run in the 32-bit zygote.\n"
+            "$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)\n"
+            "$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)\n\n"
+            "$(call inherit-product, device/fyt/ums512_1h10/common/common.mk)\n"
+            "$(call inherit-product, device/fyt/ums512_1h10/units/%(u)s/device.mk)\n\n"
+            "$(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)\n\n"
+            "PRODUCT_NAME := lineage_%(u)s\n"
+            "# Must stay ums512_1h10: FYT recovery only installs packages with pre-device=ums512_1h10.\n"
+            "PRODUCT_DEVICE := ums512_1h10\n"
+            "include device/fyt/ums512_1h10/common/fyt-unit.mk\n"
+            "PRODUCT_BRAND := $(FYT_UNIT_PRODUCT_BRAND)\n"
+            "PRODUCT_MODEL := $(FYT_UNIT_PRODUCT_MODEL)\n"
+            "PRODUCT_MANUFACTURER := $(FYT_UNIT_PRODUCT_MANUFACTURER)\n\n"
+            "PRODUCT_GMS_CLIENTID_BASE := android-sprd\n"
+            "PRODUCT_CHARACTERISTICS := default\n") % dict(u=a.unit))
         open(os.path.join(dunit, "system.prop"), "w").write(
             "# Unit props for %s. Fill every TODO before check-unit.py will accept this unit.\n"
             "# TODO: bezel overscan as left,top,right,bottom; use 0,0,0,0 when none.\n"
@@ -247,8 +280,9 @@ FYT_UNIT_PRODUCT_MANUFACTURER := %(manu)s
         print("unit drafted:", dunit)
         if missing:
             print("blobs in the template but not in this firmware (commented out; check them):\n  " + "\n  ".join(missing))
-        print("next: fill in the TODOs in %s/unit.mk and system.prop, check goodix-ts.kl, then\n"
-              "  device/fyt/ums512_1h10/extract-files.sh --unit %s %s" % (dunit, a.unit, system_img))
+        print("next: fill in the TODOs in %s/BoardConfig.mk and system.prop, check goodix-ts.kl, then\n"
+              "  device/fyt/ums512_1h10/extract-files.sh --unit %s %s\n"
+              "  lunch lineage_%s-userdebug" % (dunit, a.unit, system_img, a.unit))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

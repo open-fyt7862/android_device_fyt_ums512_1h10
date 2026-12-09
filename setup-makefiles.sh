@@ -30,12 +30,14 @@ if [ ! -f "${HELPER}" ]; then
 fi
 source "${HELPER}"
 
-# Unit: --unit <name>, else FYT_UNIT from fyt-config.local.mk, else the default in fyt-config.mk.
+# Unit: --unit <name>, else the lunch target, else the only unit.
 fyt_default_unit() {
-    local u
-    u=$(sed -nE 's/^FYT_UNIT[[:space:]]*:?=[[:space:]]*//p' "${MY_DIR}/fyt-config.local.mk" 2>/dev/null | tail -1)
-    [ -n "$u" ] || u=$(sed -nE 's/^FYT_UNIT[[:space:]]*\?=[[:space:]]*//p' "${MY_DIR}/fyt-config.mk" | tail -1)
-    echo "$u"
+    # The lunch target (TARGET_PRODUCT=lineage_<unit>), else the only unit if there is just one.
+    if [ -n "${TARGET_PRODUCT:-}" ] && [ -d "${MY_DIR}/units/${TARGET_PRODUCT#lineage_}" ]; then
+        echo "${TARGET_PRODUCT#lineage_}"; return
+    fi
+    local units=("${MY_DIR}"/units/*/BoardConfig.mk)
+    [ "${#units[@]}" -eq 1 ] && [ -f "${units[0]}" ] && basename "$(dirname "${units[0]}")"
 }
 # Point extract_utils at vendor/fyt/ums512_1h10/units/<unit> instead of vendor/fyt/ums512_1h10.
 fyt_unit_outdir() {

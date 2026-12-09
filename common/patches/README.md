@@ -27,8 +27,8 @@ on the first build or boot carry a `TODO(fyt)` comment.
 
 ```bash
 # after `repo sync` of lineage-17.1
-patches/apply.sh ~/lineage --check   # dry run, changes nothing
-patches/apply.sh ~/lineage           # git apply --index into each project (staged, not committed)
+common/patches/apply.sh ~/lineage --check   # dry run, changes nothing
+common/patches/apply.sh ~/lineage           # git apply --index into each project (staged, not committed)
 ```
 
 `apply.sh` skips a patch that is already applied and stops at the first one that does not apply.

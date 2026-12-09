@@ -8,7 +8,8 @@ usage: check-unit.py [--require-images] [<unit> ...]   (default: every folder un
 - device and vendor `units/<unit>/` folders must form a matched pair;
 - units/<unit>/proprietary-files.txt has exactly the template's entries (same order), each with a sha1 pin;
   An entry may be commented out ("# missing in this firmware: ...") when the template line is marked optional.
-- unit.mk sets every required FYT_UNIT_* variable (no empty values).
+- BoardConfig.mk sets every required FYT_UNIT_* variable (no empty values);
+- device.mk and the lunch file lineage_<unit>.mk exist; the name uses only [a-z0-9_].
 Exit status 1 on any problem.
 """
 import hashlib, json, os, re, sys
@@ -108,10 +109,10 @@ def check_vendor(unit, require_images, values):
         if provenance.get("unit") != unit:
             problems.append("vendor provenance unit does not match " + unit)
         if values.get("STOCK_BUILD") and str(provenance.get("stockBuild")) != values["STOCK_BUILD"]:
-            problems.append("vendor provenance stockBuild does not match unit.mk")
+            problems.append("vendor provenance stockBuild does not match BoardConfig.mk")
         package = provenance.get("officialPackage", {})
         if values.get("FIRMWARE_SHA256") and package.get("sha256") != values["FIRMWARE_SHA256"]:
-            problems.append("vendor provenance firmware SHA-256 does not match unit.mk")
+            problems.append("vendor provenance firmware SHA-256 does not match BoardConfig.mk")
         images = provenance.get("images", {})
         for name, value in expected.items() if 'expected' in locals() else ():
             if images.get(name, {}).get("sha256") != value:
@@ -122,8 +123,10 @@ def check_vendor(unit, require_images, values):
 def check(unit, require_images=False):
     problems = []
     d = os.path.join(DEV, "units", unit)
-    tmpl = [s for s, _ in entries(os.path.join(DEV, "proprietary-files.txt"), False)]
-    optional = optional_specs(os.path.join(DEV, "proprietary-files.txt"))
+    if not re.fullmatch(r"[a-z0-9]+(_[a-z0-9]+)*", unit):
+        problems.append("unit name must be lower case letters, digits and underscores (it is part of the lunch target)")
+    tmpl = [s for s, _ in entries(os.path.join(DEV, "common", "proprietary-files.txt"), False)]
+    optional = optional_specs(os.path.join(DEV, "common", "proprietary-files.txt"))
     got = entries(os.path.join(d, "proprietary-files.txt"), True)
     if [s for s, _ in got] != tmpl:
         a, b = set(tmpl), set(s for s, _ in got)
@@ -134,25 +137,32 @@ def check(unit, require_images=False):
             problems.append("required blob missing in this firmware: " + spec)
         elif pin == "":
             problems.append("no sha1 pin: " + spec)
-    mk = read_text(os.path.join(d, "unit.mk"))
+    mk = read_text(os.path.join(d, "BoardConfig.mk"))
     values = {}
     for v in REQUIRED:
         m = re.search(r"^FYT_UNIT_%s\s*:?=[ \t]*(\S.*)?$" % v, mk, re.M)
         if not m or not m.group(1) or m.group(1).lstrip().startswith("#"):
-            problems.append("unit.mk: FYT_UNIT_%s is not set" % v)
+            problems.append("BoardConfig.mk: FYT_UNIT_%s is not set" % v)
         else:
             values[v] = m.group(1).strip()
     if values.get("FIRMWARE_SHA256") and not re.fullmatch(r"[0-9a-f]{64}", values["FIRMWARE_SHA256"]):
-        problems.append("unit.mk: FYT_UNIT_FIRMWARE_SHA256 must be 64 lower-case hex characters")
+        problems.append("BoardConfig.mk: FYT_UNIT_FIRMWARE_SHA256 must be 64 lower-case hex characters")
     for v in NUMERIC:
         if values.get(v) and not re.fullmatch(r"[1-9][0-9]*", values[v]):
-            problems.append("unit.mk: FYT_UNIT_%s must be a positive integer" % v)
-    for f in ("system.prop", "goodix-ts.kl", "apps-disabled.txt"):
+            problems.append("BoardConfig.mk: FYT_UNIT_%s must be a positive integer" % v)
+    for f in ("device.mk", "lineage_%s.mk" % unit, "system.prop", "goodix-ts.kl", "apps-disabled.txt"):
         path = os.path.join(d, f)
         if not os.path.exists(path):
             problems.append("missing " + f)
         elif "TODO" in read_text(path):
             problems.append(f + ": unresolved TODO")
+    lunch = os.path.join(d, "lineage_%s.mk" % unit)
+    if os.path.exists(lunch):
+        text = read_text(lunch)
+        if not re.search(r"^PRODUCT_NAME\s*:=\s*lineage_%s\s*$" % re.escape(unit), text, re.M):
+            problems.append("lineage_%s.mk: PRODUCT_NAME must be lineage_%s" % (unit, unit))
+        if not re.search(r"^PRODUCT_DEVICE\s*:=\s*ums512_1h10\s*$", text, re.M):
+            problems.append("lineage_%s.mk: PRODUCT_DEVICE must stay ums512_1h10 (FYT recovery checks it)" % unit)
     sp = os.path.join(d, "system.prop")
     if os.path.exists(sp):
         props = read_text(sp)
@@ -173,7 +183,7 @@ def main():
     if any(arg.startswith("-") for arg in args):
         sys.exit("usage: check-unit.py [--require-images] [<unit> ...]")
     units = args or sorted(u for u in os.listdir(os.path.join(DEV, "units"))
-                           if os.path.exists(os.path.join(DEV, "units", u, "unit.mk")))
+                           if os.path.exists(os.path.join(DEV, "units", u, "BoardConfig.mk")))
     bad = 0
     for u in units:
         p = check(u, require_images=require_images)

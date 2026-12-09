@@ -11,20 +11,21 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
 
-# Device
-$(call inherit-product, device/fyt/ums512_1h10/device.mk)
+# Shared FYT 6315 product config, then this unit's files.
+$(call inherit-product, device/fyt/ums512_1h10/common/common.mk)
+$(call inherit-product, device/fyt/ums512_1h10/units/joying_jy_tq160n4g_1/device.mk)
 
 # LineageOS: no telephony stack (the LTE modem is not a Stage 2 goal), tablet-style UI.
 $(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)
 
-PRODUCT_NAME := lineage_ums512_1h10
+PRODUCT_NAME := lineage_joying_jy_tq160n4g_1
 # ro.product.device must stay ums512_1h10: the stock updater and our OTA both assert it
 # (stock updater-script line 1; docs:boot-and-flashing/official-firmware.md).
 PRODUCT_DEVICE := ums512_1h10
-# Brand/model/manufacturer mirror the stock unit (unit.mk) (the stock unit's getprop,
+# Brand/model/manufacturer mirror the stock unit (BoardConfig.mk) (the stock unit's getprop,
 # ro.product.{brand,model,manufacturer}). FYT apps are not known to check them, but matching stock
 # removes one variable from the first boot.
-include device/fyt/ums512_1h10/fyt-unit.mk
+include device/fyt/ums512_1h10/common/fyt-unit.mk
 PRODUCT_BRAND := $(FYT_UNIT_PRODUCT_BRAND)
 PRODUCT_MODEL := $(FYT_UNIT_PRODUCT_MODEL)
 PRODUCT_MANUFACTURER := $(FYT_UNIT_PRODUCT_MANUFACTURER)
