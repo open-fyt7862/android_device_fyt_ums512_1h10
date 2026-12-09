@@ -18,6 +18,7 @@ DEV = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 VENDOR_CANDIDATES = (
     os.path.normpath(os.path.join(DEV, "../../../vendor/fyt/ums512_1h10")),
     os.path.normpath(os.path.join(DEV, "../android_vendor_fyt_ums512_1h10")),
+    os.path.normpath(os.path.join(DEV, "../android_vendor_fyt_ums512_1h10-lineage-17.1")),
 )
 REQUIRED = ("STOCK_BUILD FIRMWARE FIRMWARE_SHA256 PANEL DENSITY AAPT_PREF_CONFIG SUPER_SIZE ELABLE_SIZE "
             "BOOT_SIZE RECOVERY_SIZE CACHE_SIZE DTBO_SIZE PRODUCT_BRAND PRODUCT_MODEL PRODUCT_MANUFACTURER").split()
@@ -71,6 +72,8 @@ def digest(path):
 
 
 def vendor_root():
+    if os.environ.get("FYT_VENDOR_DIR"):
+        return os.environ["FYT_VENDOR_DIR"] if os.path.isdir(os.environ["FYT_VENDOR_DIR"]) else None
     return next((path for path in VENDOR_CANDIDATES if os.path.isdir(path)), None)
 
 

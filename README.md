@@ -34,21 +34,10 @@ Unisoc. Part of [open-fyt7862](https://github.com/open-fyt7862); hardware notes 
 You need a LineageOS 17.1 build environment (Linux, about 300 GB free disk, 16 GB+ RAM). See LineageOS's
 build guides for the host setup.
 
-1. **Get the source** with this local manifest as `.repo/local_manifests/fyt.xml`
-   (also in [`tools/build-host/local_manifest.xml`](tools/build-host/local_manifest.xml)):
-
-   ```xml
-   <?xml version="1.0" encoding="UTF-8"?>
-   <manifest>
-     <remote name="open-fyt7862" fetch="https://github.com/open-fyt7862" />
-     <project name="android_device_fyt_ums512_1h10" path="device/fyt/ums512_1h10"
-              remote="open-fyt7862" revision="lineage-17.1" />
-     <project name="android_vendor_fyt_ums512_1h10" path="vendor/fyt/ums512_1h10"
-              remote="open-fyt7862" revision="lineage-17.1" />
-     <!-- FMRadio's libfmjni collides with FYT's libfmjni (com.syu.ms and com.syu.radio load it). -->
-     <remove-project name="LineageOS/android_packages_apps_FMRadio" />
-   </manifest>
-   ```
+1. **Get the source** with [`manifests/local_manifest.xml`](manifests/local_manifest.xml) as
+   `.repo/local_manifests/fyt.xml`. It adds the device and vendor repos at the `lineage-17.1` branch (for
+   development; a release uses exact commits), pins `system/core`, `system/sepolicy` and `frameworks/base` to the
+   commits the patches were made against, and drops FMRadio (its `libfmjni` collides with FYT's).
 
    ```bash
    repo init -u https://github.com/LineageOS/android.git -b lineage-17.1
@@ -131,6 +120,7 @@ anyone can sign a package your unit will install. Use your own key for anything 
 | `common/proprietary-files.txt`, `extract-files.sh`, `setup-makefiles.sh` | the FYT blob template (no pins) and how to regenerate a unit in the vendor repo (`--unit <name>`) |
 | `common/releasetools.py` | OTA hook: writes the stock `vendor` and `elable` into super, like the stock OTA |
 | `units/<unit>/` | everything specific to one head unit, incl. its lunch file: [`units/README.md`](units/README.md) |
+| `manifests/local_manifest.xml` | the repo local manifest: device/vendor branches, pinned Android patch inputs |
 | `prebuilt/` | your own opt-in files (ADB keys, Wi-Fi seed, LibreHU APK); contents git-ignored |
 | `tools/` | build-host scripts, stick builder (`--unit`), `tools/unit/new-unit.py` and `check-unit.py`, on-unit test scripts |
 
