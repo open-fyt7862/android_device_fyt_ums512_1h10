@@ -1,0 +1,12 @@
+# goodix-ts: the touch controller's side keys (home / back / nav) on the FYT 6315 unit.
+# Stock FYT's goodix-ts.kl maps 250 -> SQL_BUTTON_HOME and 251 -> SQL_BUTTON_BACK (FYT key codes that only
+# its patched PhoneWindowManager forwards to com.syu.ms, patch P3). Android rejects a whole .kl file that
+# names an unknown key label, so this file uses AOSP labels only (build-3 plan review B3).
+# 246 = SQL_BUTTON_NAVI on stock (opens the navigation app); no AOSP equivalent, left unmapped until P3.
+
+key 158     BACK        VIRTUAL
+key 172     HOME        VIRTUAL
+key 0x244   APP_SWITCH  VIRTUAL
+
+key 250     HOME
+key 251     BACK

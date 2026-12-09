@@ -1,0 +1,128 @@
+#
+# Copyright (C) 2026 The LineageOS Project
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Product configuration for ums512_1h10 (FYT 6315 / Joying JY-TQ160N4G-1).
+# Evidence keys: see BoardConfig.mk header.
+#
+
+LOCAL_PATH := device/fyt/ums512_1h10
+
+# Launched with Android 10 (vendor build.prop ro.product.first_api_level=29).
+PRODUCT_SHIPPING_API_LEVEL := 29
+
+# Dynamic partitions, non-A/B, no retrofit (R07, LPD).
+PRODUCT_USE_DYNAMIC_PARTITIONS := true
+
+# Display: 1280x720 at ~9", ro.sf.lcd_density=160 (vendor build.prop) -> mdpi.
+PRODUCT_AAPT_CONFIG := normal large
+PRODUCT_AAPT_PREF_CONFIG := mdpi
+
+# Overlays (minimal; FYT's own framework-res values are not ported yet).
+DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
+
+# Build options (defaults in fyt-config.mk; override in fyt-config.local.mk, which is git-ignored).
+# BoardConfig.mk includes the same files for the board-level options (FYT_DEV_ACCESS).
+-include $(LOCAL_PATH)/fyt-config.local.mk
+include $(LOCAL_PATH)/fyt-config.mk
+
+# Optional ADB key baked in (userdebug builds only): put your ~/.android/adbkey.pub in prebuilt/adb_keys
+# (git-ignored, one public key per line) so ADB works right after a /data wipe without tapping "Allow".
+ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/adb_keys),)
+PRODUCT_ADB_KEYS := $(LOCAL_PATH)/prebuilt/adb_keys
+endif
+
+# -----------------------------------------------------------------------------
+# fstab
+# First-stage: init reads /fstab.$(ro.hardware) from the boot ramdisk, exactly where stock keeps it
+# (the stock boot ramdisk's fstab.ums512_1h10). Second stage uses the STOCK
+# /vendor/etc/fstab.ums512_1h10 via vendor init.common.rc:64 "mount_all /vendor/etc/fstab.${ro.hardware}";
+# vendor is prebuilt, so that file is not installed from here.
+# -----------------------------------------------------------------------------
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/etc/fstab.ums512_1h10:$(TARGET_COPY_OUT_RAMDISK)/fstab.ums512_1h10
+
+# -----------------------------------------------------------------------------
+# init: only what stock SYSTEM-side init did and our system must reproduce (/oem layout).
+# All FYT services live in the kept vendor (init.syu.rc, lsec.carplay.rc, init.mapgoo.rc; R09).
+# -----------------------------------------------------------------------------
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/init/init.fyt.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/init.fyt.rc
+
+# -----------------------------------------------------------------------------
+# Build 3 (2026-12-09 findings on the unit)
+# -----------------------------------------------------------------------------
+# First-boot setup: FYT apps to turn off, LibreHU launcher as HOME, battery icon hidden.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/bin/fyt_firstboot.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/fyt_firstboot.sh \
+    $(LOCAL_PATH)/fyt-apps-disabled.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/apps-disabled.txt
+
+# Build 5: wired CarPlay needs IPv6 policy rules for usb0.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/bin/fyt_usb0_route.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/fyt_usb0_route.sh
+
+# Home Wi-Fi seed (bring-up). prebuilt/wifi/WifiConfigStore.xml is git-ignored (it holds the network
+# password); config.fs makes it 0600 root on the system image so apps can't read it.
+ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/wifi/WifiConfigStore.xml),)
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/bin/fyt_wifi_seed.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/fyt_wifi_seed.sh \
+    $(LOCAL_PATH)/prebuilt/wifi/WifiConfigStore.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/WifiConfigStore.xml
+endif
+
+# Side touch keys (goodix-ts 250/251) as AOSP HOME/BACK until P3/P5a.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/goodix-ts.kl:$(TARGET_COPY_OUT_SYSTEM)/usr/keylayout/goodix-ts.kl
+
+# Hard-wired unit: car apps and the launcher out of Doze / app standby.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/fyt-power-whitelist.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/sysconfig/fyt-power-whitelist.xml
+
+# LibreHU launcher ('main' edition) as the home app. The APK is fetched by prebuilt/fetch-librehu.sh
+# (pinned sha256 and certificate, git-ignored); its privileged permissions are allowlisted.
+ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/librehu/LibreHU-Launcher.apk),)
+PRODUCT_PACKAGES += \
+    LibreHULauncher
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/privapp-permissions-librehu.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-librehu.xml
+endif
+
+# -----------------------------------------------------------------------------
+# Packages
+# -----------------------------------------------------------------------------
+# AOSP libraries the carried FYT blobs need that LineageOS does not install into /system by default.
+# DT_NEEDED closure of proprietary-files.txt against stock (the stock ELF dependency list): everything else
+# (libaudioclient, libmedia, libbinder, libgui, libhidlbase, libfmq, libcamera_client, libmediandk,
+# libcamera2ndk, libhardware_legacy, libstdc++ ...) is part of a normal 17.1 system.
+#   libtinyalsa (32-bit): NEEDED by /system/bin/blink (FYT BT stack, R09).
+PRODUCT_PACKAGES += \
+    libtinyalsa \
+    tinymix \
+    tinyplay
+
+# libusb + libmdnssd-client (NEEDED by carlink libcps_7862 / libcarplay_plugin_*, R09 point (a)):
+# - libmdnssd-client: AOSP has none (external/mdnsresponder builds libmdnssd), so the pinned STOCK copy
+#   is carried from proprietary-files.txt.
+# - libusb: the first build showed AOSP's external/libusb module ("libusb") overrides the stock copy at
+#   the same install path, so AOSP's is used (added to PRODUCT_PACKAGES at the end of this file) and the
+#   stock lines in proprietary-files.txt are commented out. Both are libusb 1.0.
+
+# /system symlinks that stock had (proprietary-files.txt header; R09).
+PRODUCT_PACKAGES += \
+    fyt_system_symlinks
+
+# -----------------------------------------------------------------------------
+# Proprietary FYT system files (extract-files.sh -> vendor/fyt/ums512_1h10)
+# -----------------------------------------------------------------------------
+$(call inherit-product, vendor/fyt/ums512_1h10/ums512_1h10-vendor.mk)
+
+# AOSP libusb replaces FYT's copy (same path, AOSP module wins). Needed by carlink's libcps_7862 /
+# libcarplay_plugin_* (docs:fyt-software/firmware-inventory.md).
+PRODUCT_PACKAGES += \
+    libusb
+
+# libopus: NEEDED by carlink's libcarplay_plugin_8581 / libcarplay_plugin_r14g / libcarplayplugin_r14g
+# (strings in /oem/app/190000000_com.syu.carlink/lib/arm64). 17.1 may not install it into
+# /system/lib64 on its own (review 2026-12-08 init-sepolicy M5); listing it is a no-op if it does.
+PRODUCT_PACKAGES += \
+    libopus

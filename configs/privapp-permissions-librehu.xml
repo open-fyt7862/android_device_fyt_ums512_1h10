@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Privileged permissions for the LibreHU launcher (org.librehu.launcher, /system/priv-app).
+     LineageOS enforces this list (ro.control_privapp_permissions=enforce): a privileged permission the
+     APK requests but is not listed here makes system_server throw on every boot. The six entries are
+     every privileged permission in its manifest (build-3 plan review B4); postbuild-check.sh compares
+     the built APK against this file.
+-->
+<permissions>
+    <privapp-permissions package="org.librehu.launcher">
+        <permission name="android.permission.BIND_APPWIDGET"/>
+        <permission name="android.permission.CALL_PRIVILEGED"/>
+        <permission name="android.permission.FORCE_STOP_PACKAGES"/>
+        <permission name="android.permission.MODIFY_DAY_NIGHT_MODE"/>
+        <permission name="android.permission.REBOOT"/>
+        <permission name="android.permission.SHUTDOWN"/>
+    </privapp-permissions>
+</permissions>

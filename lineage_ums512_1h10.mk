@@ -1,0 +1,34 @@
+#
+# Copyright (C) 2026 The LineageOS Project
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+
+# 64-bit primary + 32-bit secondary zygote (ro.zygote=zygote64_32).
+# com.syu.ms and most com.syu.* apps run in the 32-bit zygote
+# (docs:fyt-software/car-stack-runtime.md "App processes started at boot"; docs:fyt-software/firmware-inventory.md).
+# Do NOT switch to core_64_bit_only.mk.
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
+
+# Device
+$(call inherit-product, device/fyt/ums512_1h10/device.mk)
+
+# LineageOS: no telephony stack (the LTE modem is not a Stage 2 goal), tablet-style UI.
+$(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)
+
+PRODUCT_NAME := lineage_ums512_1h10
+# ro.product.device must stay ums512_1h10: the stock updater and our OTA both assert it
+# (stock updater-script line 1; docs:boot-and-flashing/official-firmware.md).
+PRODUCT_DEVICE := ums512_1h10
+# Brand/model/manufacturer mirror stock build 35420 (the stock unit's getprop,
+# ro.product.{brand,model,manufacturer}). FYT apps are not known to check them, but matching stock
+# removes one variable from the first boot.
+PRODUCT_BRAND := SPRD
+PRODUCT_MODEL := ums512_1h10_Natv
+PRODUCT_MANUFACTURER := sprd
+
+PRODUCT_GMS_CLIENTID_BASE := android-sprd
+
+# Stock had PRODUCT_CHARACTERISTICS=default (product/build.prop ro.build.characteristics=default).
+PRODUCT_CHARACTERISTICS := default

@@ -1,0 +1,10 @@
+# Labels for the FYT mount points in the system root (BOARD_ROOT_EXTRA_FOLDERS := elable fem lsecfs).
+# The second build failed at system.img: e2fsdroid "set_selinux_xattr: No such file or directory searching
+# for label /elable". Stock labels these from the VENDOR file_contexts (/fem, /elable -> oem_file;
+# /lsecfs -> oemfs; stock vendor_file_contexts), which our system image build
+# does not see, and oem_file is vendor-declared. oemfs is a platform type (the AOSP label of /oem).
+# Only the empty directories in system.img get these labels. Once a partition is mounted there, its own
+# root label applies.
+/elable                      u:object_r:oemfs:s0
+/fem                         u:object_r:oemfs:s0
+/lsecfs                      u:object_r:oemfs:s0

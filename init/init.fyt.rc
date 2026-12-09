@@ -1,0 +1,87 @@
+# init.fyt.rc - system-side FYT init behaviour that LineageOS init does not have.
+#
+# With patch P0 (patches/system/core/0001-fyt-load-oem-props.patch, BOARD_FYT_OEM_LINK := true):
+#   - /oem is a root symlink to /dev/oem_link, as on stock;
+#   - init creates /dev/oem_link (-> /elable if /elable/Ver exists, else /fem) and loads the /oem prop
+#     files and /sys/fytver values before any rc action runs.
+#
+# If P0 is NOT applied, use patches/device-fallback/ instead (fyt-oem.rc bind-mounts /fem on /oem
+# and sets the props from a script), and unset BOARD_FYT_OEM_LINK.
+#
+# FYT services themselves are defined in the kept vendor init.syu.rc / lsec.carplay.rc; not duplicated.
+#
+# Boot watchdog: FYT's own vendor "service bootwatcher" (init.syu.rc:6-7, 96-100) is used as is (kept ON
+# by decision). Its binary is labelled system_file in our system.img (bootwatcher_exec is vendor-declared),
+# so init computes no domain transition. In permissive mode lineage-17.1 init only LOGS that and starts the
+# service anyway as u:r:init:s0 (system/core/init/service.cpp ComputeContextFromExecutable: the error is
+# returned only if selinux_status_getenforce() > 0). The unit runs permissive (DTB androidboot.selinux=
+# permissive). Re-review 2026-12-08 (init-sepolicy) found this; the extra fyt_bootwatcher service from
+# commit 4ed64c2 was dropped so only one watchdog runs.
+# Off switch (FYT's own): persist.sys.dis_btwatcher=true.
+
+# USB: no role switching here (build 3). Build 2 put the musb controller into device mode on boot for USB
+# ADB and back to host at boot_completed; on the unit the controller stayed stuck in peripheral idle, so
+# the internal USB hub, phones (CarPlay/AA) and sticks never enumerated. The
+# kernel starts the port in host mode by itself, and stock writes host_dev only on sleep/wake.
+
+# Home Wi-Fi seed (bring-up): after a /data wipe, copy the shared Wi-Fi store so the unit joins the home
+# network and Wi-Fi ADB works without the screen. /data/misc/wifi is created by init.rc on post-fs-data;
+# this runs after it (rc files in /system/etc/init are imported after init.rc) and before system_server.
+# The script does nothing if a store already exists. No seclabel: permissive init runs it as u:r:init:s0.
+on post-fs-data
+    exec - root root -- /system/bin/sh /system/bin/fyt_wifi_seed.sh
+
+# One-time setup after a wipe: turn off the unwanted FYT apps, make the LibreHU launcher the home app,
+# hide the battery icon (rootdir/bin/fyt_firstboot.sh). A service, not exec, so init isn't blocked.
+service fyt_firstboot /system/bin/sh /system/bin/fyt_firstboot.sh
+    class main
+    user root
+    group root system
+    oneshot
+    disabled
+
+# The script exits at once when persist.fyt.firstboot_done=1, so starting it on every boot is cheap.
+on property:sys.boot_completed=1
+    start fyt_firstboot
+
+# Reverse camera: start FYT's nativecamera ("lsec fast Backcar") once the camera HAL is up, as stock does
+# early in boot. The service itself (disabled, oneshot, root) is defined in the vendor init.syu.rc; stock
+# started it from its system init.rc "on post-fs", which LineageOS's init.rc replaced. In about 1 s it
+# detects the video chip and sets sys.fyt.front_video_ic=TP2850 and sys.fyt.cvbs.{width,trim_width,
+# scaler_trim.w}=960, writes its TP2850 table, then exits ("Apk Control BackCar").
+# Without it: Android expects 720-wide frames and DCAM drops every 960-wide frame (black reverse view), and
+# com.syu.us picks the TW9992 picture centres (dark picture). Proven by hand on build 3.
+#.
+# Trigger: our camera provider starts at ~6.8 s (class hal), not post-fs as on stock; nativecamera is a
+# HIDL camera client, so wait for it. com.syu.us starts after ams_ready (~13.7 s). If the provider
+# restarts, nativecamera runs again; it only rewrites the same props and table.
+on property:init.svc.vendor.camera-provider-2-4=running
+    start nativecamera
+
+# Wired CarPlay: IPv6 policy rules for usb0 (rootdir/bin/fyt_usb0_route.sh). Without them the unit can't
+# reply on the NCM link and CarPlay hangs after "verification approved".
+# Re-run at every carplay gadget switch in case netd rebuilt its rules. No seclabel: permissive init runs it
+# as u:r:init:s0.
+service fyt_usb0_route /system/bin/sh /system/bin/fyt_usb0_route.sh
+    class main
+    user root
+    group root
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start fyt_usb0_route
+
+on property:sys.usb.config=carplay
+    start fyt_usb0_route
+
+# CarPlay / Android Auto, stopgap for patch P7:
+# FYT's patched PackageManagerService creates /data/data/<pkg>/lib -> the app's native lib folder in /fem.
+# The vendor cps.sh waits forever for /data/data/com.syu.carlink/lib before starting CarplayService
+# (docs:fyt-software/car-stack-runtime.md). Recreate the links the stock unit had (backup app-data.tgz:
+# com.syu.carlink/lib -> /fem/app/190000000_com.syu.carlink/lib/arm64,
+# com.syu.ms/lib -> /fem/app/190000000_com.syu.ms/lib/arm). The app folders exist once the first boot's
+# package scan has run, so this waits for boot_completed. "symlink" fails harmlessly if the link exists.
+on property:sys.boot_completed=1
+    symlink /fem/app/190000000_com.syu.carlink/lib/arm64 /data/data/com.syu.carlink/lib
+    symlink /fem/app/190000000_com.syu.ms/lib/arm /data/data/com.syu.ms/lib

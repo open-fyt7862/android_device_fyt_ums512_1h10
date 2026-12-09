@@ -1,0 +1,83 @@
+# system.prop for ums512_1h10 -> /system/build.prop (TARGET_SYSTEM_PROP).
+# Values are the LIVE values of the unit (the stock unit's getprop) or
+# lines of the stock 35420 /system/build.prop .
+# Vendor props (ro.sf.lcd_density=160, ro.lsec.platform, dalvik heap, ...) come from the kept
+# /vendor/build.prop and are not repeated here.
+
+# --- Recovery: never let LineageOS overwrite FYT lsec_recovery (it installs the USB-stick packages).
+# rootdir/init.rc: "on property:persist.sys.recovery_update=true start flash_recovery".
+persist.sys.recovery_update=false
+
+# --- Developer access (ADB at boot, Wi-Fi ADB on 5555) is OFF by default. Turn it on with
+# FYT_DEV_ACCESS := true in fyt-config.local.mk (see device.mk and README.md).
+
+# --- P10a: the kept vendor overlay forces config_showNavigationBar=false
+# over our device overlay, and the panel keys need P3, so without this there is no Back/Home on screen.
+# DisplayPolicy reads qemu.hw.mainkeys first: "0" means show the navigation bar.
+qemu.hw.mainkeys=0
+
+# --- FYT props that stock FYT init sets. Kept for the FIRST boot as a safety net even with patch P0
+# (same values; P0 loads them from /oem too). Remove once `getprop | grep fyt` matches stock without them.
+# Originally: STOPGAP until patch P0 re-implements FYT init
+# (docs:fyt-software/car-stack-runtime.md). Hardcoded for THIS unit; on stock they are
+# re-read every boot from /oem/app/*.prop and /sys/fytver, so an AllAppUpdate can change them.
+# Derived by FYT init from /sys/fytver/{platform,subplatform,boardtype}:
+ro.fyt.platform=6315
+ro.fyt.realplatform=6315
+ro.fyt.boardtype=F
+ro.fyt.mcu_type=1
+sys.fyt.platform=6315
+sys.fyt.subplatform=1
+# From /oem/app/config.txt (stock unit).
+# sys.fyt.bluetooth_type=1 is the trigger for "service blink" in vendor init.syu.rc.
+ro.fyt.launcher=com.android.launcher4
+ro.fyt.amp_type=0
+sys.fyt.bluetooth_type=1
+persist.sys.zlink.mic.vol=9.9
+sys.fyt.ec_version=6
+persist.fyt.zh_frontview_enable=false
+ro.fyt.splitscreen=0
+persist.syu.hideforsettings=Factory_Btn_CarLogo
+# From /oem/app/fyt.prop (stock unit).
+ro.build.fytmanufacturer=43
+ro.fyt.uiid=6
+ro.build.fytinputmethod=com.google.android.inputmethod.pinyin/.PinyinIME
+ro.fyt.usb_enable=1
+ro.fyt.def.sb.radio=6
+ro.fyt.def.sb.dvd=5
+ro.fyt.def.sb.btphone=5
+ro.fyt.def.sb.btav=3
+ro.fyt.def.sb.ipod=5
+ro.fyt.def.sb.aux=4
+ro.fyt.def.sb.player=5
+ro.fyt.def.sb.navi=5
+ro.fyt.def.sb.tv=5
+ro.fyt.amp_out_soundic_def=19
+ro.fyt.amp_in_soundic_def=19
+ro.fyt.loud_enable=0
+ro.fyt.backcar_track_enable=0
+ro.fyt.backcar_radar_enable=0
+persist.fyt.fm.rdsstate=on
+# Live value, source not dumped (probably /oem/app/fyt_build.prop); used by the lsec I2S event path
+# (docs:fyt-software/car-stack-runtime.md).
+ro.lsec.i2s_event=1
+
+# --- Stock /system/build.prop lines kept because vendor/FYT code reads them.
+ro.build.fytid=FYGrp01
+ro.lsec.usb_manufacturer=Unisoc
+ro.lsec.usb_product=Unisoc Phone
+ro.product.hardware=ums512_1h10
+# Read by the Unisoc audio HAL in the kept vendor (stock put them in system/build.prop).
+ro.vendor.audio.product.hardware=ums512_1h10
+ro.vendor.audio_tunning.nr=1
+ro.audio.whale_hal=true
+ro.audio.offload_wakelock=0
+# No battery in a head unit; Unisoc health HAL reads this (stock system/build.prop).
+ro.boot.fake_battery=10
+# Factory-reset protection lives on the persist partition (stock).
+ro.frp.pst=/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/persist
+# lmkd tuning from stock (kernel has PSI, but stock ran minfree levels).
+ro.lmk.use_psi=false
+ro.lmk.use_minfree_levels=true
+# Unisoc Wi-Fi/BT (marlin3) enable flag.
+ro.wcn=enabled

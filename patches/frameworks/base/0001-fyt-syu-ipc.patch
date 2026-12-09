@@ -1,0 +1,1488 @@
+Subject: [PATCH] frameworks: FYT "syu" binder (com.syu.ipc + RemoteToolkitBsp) (P1)
+
+ - core/java/com/syu/ipc/*: IRemoteToolkit, IRemoteModule, IModuleCallback
+   (hand-written binder stubs; descriptors and transaction codes identical to
+   stock framework.jar and to the copies bundled in com.syu.ms), ModuleObject,
+   ModuleCallbackList, DataSyu, FinalBsp, RemoteModuleBsp
+ - RemoteCallbackList: FYT's updateAll()/updateOne() (@hide)
+ - services: RemoteToolkitBsp + MGesture, registered as "syu" by system_server
+   in startOtherServices() at the stock position
+Apply in <lineage>/frameworks/base.
+---
+diff --git a/core/java/android/os/RemoteCallbackList.java b/core/java/android/os/RemoteCallbackList.java
+--- a/core/java/android/os/RemoteCallbackList.java
++++ b/core/java/android/os/RemoteCallbackList.java
+@@ -428,6 +428,46 @@
+         }
+     }
+ 
++    /**
++     * FYT head unit compatibility (stock FYT framework addition, used by
++     * com.syu.ipc.ModuleCallbackList and by /oem apps that bundle copies of it):
++     * calls {@link #updateOne} for every registered callback.
++     *
++     * Stock iterates mCallbacks directly while calling out; this version takes a
++     * snapshot under the mCallbacks lock and calls out without holding it, so a
++     * callback dying (binderDied() takes mCallbacks) cannot race the iteration.
++     * @hide
++     */
++    @UnsupportedAppUsage
++    public synchronized void updateAll(int code, int[] ints, float[] flts, String[] strs) {
++        final Object[] targets;
++        synchronized (mCallbacks) {
++            final int n = mCallbacks.size();
++            if (n <= 0) {
++                return;
++            }
++            targets = new Object[n];
++            for (int i = 0; i < n; i++) {
++                targets[i] = mCallbacks.valueAt(i).mCallback;
++            }
++        }
++        for (Object target : targets) {
++            if (target != null) {
++                @SuppressWarnings("unchecked")
++                final E callback = (E) target;
++                updateOne(callback, code, ints, flts, strs);
++            }
++        }
++    }
++
++    /**
++     * FYT head unit compatibility: override to deliver one update.
++     * @hide
++     */
++    @UnsupportedAppUsage
++    public void updateOne(E callback, int code, int[] ints, float[] flts, String[] strs) {
++    }
++
+     private void logExcessiveCallbacks() {
+         final long size = mCallbacks.size();
+         final long TOO_MANY = 3000;
+diff --git a/core/java/com/syu/ipc/DataSyu.java b/core/java/com/syu/ipc/DataSyu.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/DataSyu.java
+@@ -0,0 +1,16 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Process-global callback lists, indexed by FinalBsp.U_* codes (0..9).
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++
++/** @hide */
++public class DataSyu {
++    @UnsupportedAppUsage
++    public static final ModuleCallbackList[] MCLS = new ModuleCallbackList[10];
++    // Spelling ("vechile") is stock and part of the class ABI; do not fix.
++    @UnsupportedAppUsage
++    public static String vechile = new String("stop");
++}
+diff --git a/core/java/com/syu/ipc/FinalBsp.java b/core/java/com/syu/ipc/FinalBsp.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/FinalBsp.java
+@@ -0,0 +1,46 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Constants for module 0 ("BSP") of the syu binder. Values are ABI with
++ * com.syu.ms (callback codes U_*, key codes KEY_CODE_*).
++ */
++package com.syu.ipc;
++
++/** @hide */
++public class FinalBsp {
++    public static final int GUESTURE_CODE_UP = 0;
++    public static final int KEY_CODE_ALL_APPS = 230;
++    public static final int KEY_CODE_BACK = 226;
++    public static final int KEY_CODE_BAND = 241;
++    public static final int KEY_CODE_CAMERA = 237;
++    public static final int KEY_CODE_DIM = 234;
++    public static final int KEY_CODE_DVD = 242;
++    public static final int KEY_CODE_EJECT = 231;
++    public static final int KEY_CODE_HOME = 225;
++    public static final int KEY_CODE_MENU = 229;
++    public static final int KEY_CODE_MODE = 222;
++    public static final int KEY_CODE_MUTE = 232;
++    public static final int KEY_CODE_NAVI = 221;
++    public static final int KEY_CODE_NEXT = 224;
++    public static final int KEY_CODE_PANORAMA = 243;
++    public static final int KEY_CODE_PHONE = 238;
++    public static final int KEY_CODE_POWER = 220;
++    public static final int KEY_CODE_PREV = 223;
++    public static final int KEY_CODE_RECENT_TASK = 235;
++    public static final int KEY_CODE_TONE_MINUS = 240;
++    public static final int KEY_CODE_TONE_PLUS = 239;
++    public static final int KEY_CODE_TOUCH = 236;
++    public static final int KEY_CODE_VA = 233;
++    public static final int KEY_CODE_VOL_DOWN = 228;
++    public static final int KEY_CODE_VOL_UP = 227;
++    public static final int MODULE_CODE_BSP = 0;
++    public static final int U_AUDIO_FOCUS = 8;
++    public static final int U_AUDIO_STATUS = 0;
++    public static final int U_BACK_CAR = 4;
++    public static final int U_BUTTON_EVENT = 2;
++    public static final int U_BUTTON_FEEDBACK = 6;
++    public static final int U_CNT_MAX = 10;
++    public static final int U_GUESTURE = 7;
++    public static final int U_SET_VOL_STREAM = 3;
++    public static final int U_TOUCH_STATUS = 5;
++    public static final int U_TOUCH_VOLUME = 9;
++}
+diff --git a/core/java/com/syu/ipc/IModuleCallback.java b/core/java/com/syu/ipc/IModuleCallback.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/IModuleCallback.java
+@@ -0,0 +1,102 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Wire ABI shared with com.syu.ms (its x.b stub): descriptor
++ * "com.syu.ipc.IModuleCallback", code 1 = update. Stock framework calls it
++ * two-way; com.syu.ms's own proxy calls it one-way. Both work with this stub.
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.IInterface;
++import android.os.Parcel;
++import android.os.RemoteException;
++
++/** @hide */
++public interface IModuleCallback extends IInterface {
++
++    /** @hide */
++    public static abstract class Stub extends Binder implements IModuleCallback {
++        private static final String DESCRIPTOR = "com.syu.ipc.IModuleCallback";
++        static final int TRANSACTION_update = 1;
++
++        private static class Proxy implements IModuleCallback {
++            private IBinder mRemote;
++
++            Proxy(IBinder remote) {
++                mRemote = remote;
++            }
++
++            @Override
++            public IBinder asBinder() {
++                return mRemote;
++            }
++
++            public String getInterfaceDescriptor() {
++                return DESCRIPTOR;
++            }
++
++            @Override
++            public void update(int code, int[] ints, float[] flts, String[] strs)
++                    throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(code);
++                    data.writeIntArray(ints);
++                    data.writeFloatArray(flts);
++                    data.writeStringArray(strs);
++                    mRemote.transact(TRANSACTION_update, data, reply, 0);
++                    reply.readException();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++        }
++
++        @UnsupportedAppUsage
++        public Stub() {
++            attachInterface(this, DESCRIPTOR);
++        }
++
++        @UnsupportedAppUsage
++        public static IModuleCallback asInterface(IBinder obj) {
++            if (obj == null) {
++                return null;
++            }
++            IInterface iin = obj.queryLocalInterface(DESCRIPTOR);
++            if (iin != null && iin instanceof IModuleCallback) {
++                return (IModuleCallback) iin;
++            }
++            return new Proxy(obj);
++        }
++
++        @Override
++        public IBinder asBinder() {
++            return this;
++        }
++
++        @Override
++        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            switch (code) {
++                case INTERFACE_TRANSACTION:
++                    reply.writeString(DESCRIPTOR);
++                    return true;
++                case TRANSACTION_update:
++                    data.enforceInterface(DESCRIPTOR);
++                    update(data.readInt(), data.createIntArray(), data.createFloatArray(),
++                            data.createStringArray());
++                    reply.writeNoException();
++                    return true;
++            }
++            return super.onTransact(code, data, reply, flags);
++        }
++    }
++
++    @UnsupportedAppUsage
++    void update(int code, int[] ints, float[] flts, String[] strs) throws RemoteException;
++}
+diff --git a/core/java/com/syu/ipc/IRemoteModule.java b/core/java/com/syu/ipc/IRemoteModule.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/IRemoteModule.java
+@@ -0,0 +1,196 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Wire ABI (descriptor + codes) shared with com.syu.ms:
++ *   1 cmd, 2 get, 3 register, 4 unregister.
++ * com.syu.ms's own client sends cmd/register/unregister as FLAG_ONEWAY; the stub
++ * below handles both one-way and two-way calls, like stock.
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.IInterface;
++import android.os.Parcel;
++import android.os.RemoteException;
++
++/** @hide */
++public interface IRemoteModule extends IInterface {
++
++    /** @hide */
++    public static abstract class Stub extends Binder implements IRemoteModule {
++        private static final String DESCRIPTOR = "com.syu.ipc.IRemoteModule";
++        static final int TRANSACTION_cmd = 1;
++        static final int TRANSACTION_get = 2;
++        static final int TRANSACTION_register = 3;
++        static final int TRANSACTION_unregister = 4;
++
++        private static class Proxy implements IRemoteModule {
++            private IBinder mRemote;
++
++            Proxy(IBinder remote) {
++                mRemote = remote;
++            }
++
++            @Override
++            public IBinder asBinder() {
++                return mRemote;
++            }
++
++            public String getInterfaceDescriptor() {
++                return DESCRIPTOR;
++            }
++
++            @Override
++            public void cmd(int code, int[] ints, float[] flts, String[] strs)
++                    throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(code);
++                    data.writeIntArray(ints);
++                    data.writeFloatArray(flts);
++                    data.writeStringArray(strs);
++                    mRemote.transact(TRANSACTION_cmd, data, reply, 0);
++                    reply.readException();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public ModuleObject get(int code, int[] ints, float[] flts, String[] strs)
++                    throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(code);
++                    data.writeIntArray(ints);
++                    data.writeFloatArray(flts);
++                    data.writeStringArray(strs);
++                    mRemote.transact(TRANSACTION_get, data, reply, 0);
++                    reply.readException();
++                    return reply.readInt() != 0 ? ModuleObject.CREATOR.createFromParcel(reply)
++                            : null;
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public void register(IModuleCallback callback, int code, int update)
++                    throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeStrongBinder(callback != null ? callback.asBinder() : null);
++                    data.writeInt(code);
++                    data.writeInt(update);
++                    mRemote.transact(TRANSACTION_register, data, reply, 0);
++                    reply.readException();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public void unregister(IModuleCallback callback, int code) throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeStrongBinder(callback != null ? callback.asBinder() : null);
++                    data.writeInt(code);
++                    mRemote.transact(TRANSACTION_unregister, data, reply, 0);
++                    reply.readException();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++        }
++
++        @UnsupportedAppUsage
++        public Stub() {
++            attachInterface(this, DESCRIPTOR);
++        }
++
++        @UnsupportedAppUsage
++        public static IRemoteModule asInterface(IBinder obj) {
++            if (obj == null) {
++                return null;
++            }
++            IInterface iin = obj.queryLocalInterface(DESCRIPTOR);
++            if (iin != null && iin instanceof IRemoteModule) {
++                return (IRemoteModule) iin;
++            }
++            return new Proxy(obj);
++        }
++
++        @Override
++        public IBinder asBinder() {
++            return this;
++        }
++
++        @Override
++        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            switch (code) {
++                case INTERFACE_TRANSACTION:
++                    reply.writeString(DESCRIPTOR);
++                    return true;
++                case TRANSACTION_cmd:
++                    data.enforceInterface(DESCRIPTOR);
++                    cmd(data.readInt(), data.createIntArray(), data.createFloatArray(),
++                            data.createStringArray());
++                    reply.writeNoException();
++                    return true;
++                case TRANSACTION_get: {
++                    data.enforceInterface(DESCRIPTOR);
++                    ModuleObject result = get(data.readInt(), data.createIntArray(),
++                            data.createFloatArray(), data.createStringArray());
++                    reply.writeNoException();
++                    if (result != null) {
++                        reply.writeInt(1);
++                        result.writeToParcel(reply,
++                                android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
++                    } else {
++                        reply.writeInt(0);
++                    }
++                    return true;
++                }
++                case TRANSACTION_register:
++                    data.enforceInterface(DESCRIPTOR);
++                    register(IModuleCallback.Stub.asInterface(data.readStrongBinder()),
++                            data.readInt(), data.readInt());
++                    reply.writeNoException();
++                    return true;
++                case TRANSACTION_unregister:
++                    data.enforceInterface(DESCRIPTOR);
++                    unregister(IModuleCallback.Stub.asInterface(data.readStrongBinder()),
++                            data.readInt());
++                    reply.writeNoException();
++                    return true;
++            }
++            return super.onTransact(code, data, reply, flags);
++        }
++    }
++
++    @UnsupportedAppUsage
++    void cmd(int code, int[] ints, float[] flts, String[] strs) throws RemoteException;
++
++    @UnsupportedAppUsage
++    ModuleObject get(int code, int[] ints, float[] flts, String[] strs) throws RemoteException;
++
++    @UnsupportedAppUsage
++    void register(IModuleCallback callback, int code, int update) throws RemoteException;
++
++    @UnsupportedAppUsage
++    void unregister(IModuleCallback callback, int code) throws RemoteException;
++}
+diff --git a/core/java/com/syu/ipc/IRemoteToolkit.java b/core/java/com/syu/ipc/IRemoteToolkit.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/IRemoteToolkit.java
+@@ -0,0 +1,220 @@
++/*
++ * FYT head unit compatibility: the "syu" binder interface.
++ *
++ * Re-created from the stock FYT framework.jar (build 35420, jadx). The binder
++ * descriptor and the transaction codes are wire ABI shared with the closed
++ * /oem apps (com.syu.ms bundles its own client/stub copies with the same
++ * descriptor and codes), so they must not change:
++ *   1 getRemoteModule, 2 ismapapplication, 3 procName,
++ *   4 sendToSyuServiceAudioInformation, 5 notify.
++ * Written as plain Java instead of .aidl so the generated code cannot drift
++ * from the stock layout (and to avoid AIDL tooling issues with a method named
++ * notify()).
++ *
++ * @hide
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.IInterface;
++import android.os.Parcel;
++import android.os.RemoteException;
++
++/** @hide */
++public interface IRemoteToolkit extends IInterface {
++
++    /** @hide */
++    public static abstract class Stub extends Binder implements IRemoteToolkit {
++        private static final String DESCRIPTOR = "com.syu.ipc.IRemoteToolkit";
++        static final int TRANSACTION_getRemoteModule = 1;
++        static final int TRANSACTION_ismapapplication = 2;
++        static final int TRANSACTION_procName = 3;
++        static final int TRANSACTION_sendToSyuServiceAudioInformation = 4;
++        static final int TRANSACTION_notify = 5;
++
++        private static class Proxy implements IRemoteToolkit {
++            private IBinder mRemote;
++
++            Proxy(IBinder remote) {
++                mRemote = remote;
++            }
++
++            @Override
++            public IBinder asBinder() {
++                return mRemote;
++            }
++
++            public String getInterfaceDescriptor() {
++                return DESCRIPTOR;
++            }
++
++            @Override
++            public IRemoteModule getRemoteModule(int module) throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(module);
++                    mRemote.transact(TRANSACTION_getRemoteModule, data, reply, 0);
++                    reply.readException();
++                    return IRemoteModule.Stub.asInterface(reply.readStrongBinder());
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public int ismapapplication(int pid) throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(pid);
++                    mRemote.transact(TRANSACTION_ismapapplication, data, reply, 0);
++                    reply.readException();
++                    return reply.readInt();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public String procName(int pid) throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(pid);
++                    mRemote.transact(TRANSACTION_procName, data, reply, 0);
++                    reply.readException();
++                    return reply.readString();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public void sendToSyuServiceAudioInformation(int code, int[] ints, float[] flts,
++                    String[] strs) throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(code);
++                    data.writeIntArray(ints);
++                    data.writeFloatArray(flts);
++                    data.writeStringArray(strs);
++                    mRemote.transact(TRANSACTION_sendToSyuServiceAudioInformation, data, reply, 0);
++                    reply.readException();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++
++            @Override
++            public void notify(int code, String msg) throws RemoteException {
++                Parcel data = Parcel.obtain();
++                Parcel reply = Parcel.obtain();
++                try {
++                    data.writeInterfaceToken(DESCRIPTOR);
++                    data.writeInt(code);
++                    data.writeString(msg);
++                    mRemote.transact(TRANSACTION_notify, data, reply, 0);
++                    reply.readException();
++                } finally {
++                    reply.recycle();
++                    data.recycle();
++                }
++            }
++        }
++
++        @UnsupportedAppUsage
++        public Stub() {
++            attachInterface(this, DESCRIPTOR);
++        }
++
++        @UnsupportedAppUsage
++        public static IRemoteToolkit asInterface(IBinder obj) {
++            if (obj == null) {
++                return null;
++            }
++            IInterface iin = obj.queryLocalInterface(DESCRIPTOR);
++            if (iin != null && iin instanceof IRemoteToolkit) {
++                return (IRemoteToolkit) iin;
++            }
++            return new Proxy(obj);
++        }
++
++        @Override
++        public IBinder asBinder() {
++            return this;
++        }
++
++        @Override
++        public boolean onTransact(int code, Parcel data, Parcel reply, int flags)
++                throws RemoteException {
++            switch (code) {
++                case INTERFACE_TRANSACTION:
++                    reply.writeString(DESCRIPTOR);
++                    return true;
++                case TRANSACTION_getRemoteModule: {
++                    data.enforceInterface(DESCRIPTOR);
++                    IRemoteModule result = getRemoteModule(data.readInt());
++                    reply.writeNoException();
++                    reply.writeStrongBinder(result != null ? result.asBinder() : null);
++                    return true;
++                }
++                case TRANSACTION_ismapapplication: {
++                    data.enforceInterface(DESCRIPTOR);
++                    int result = ismapapplication(data.readInt());
++                    reply.writeNoException();
++                    reply.writeInt(result);
++                    return true;
++                }
++                case TRANSACTION_procName: {
++                    data.enforceInterface(DESCRIPTOR);
++                    String result = procName(data.readInt());
++                    reply.writeNoException();
++                    reply.writeString(result);
++                    return true;
++                }
++                case TRANSACTION_sendToSyuServiceAudioInformation: {
++                    data.enforceInterface(DESCRIPTOR);
++                    sendToSyuServiceAudioInformation(data.readInt(), data.createIntArray(),
++                            data.createFloatArray(), data.createStringArray());
++                    reply.writeNoException();
++                    return true;
++                }
++                case TRANSACTION_notify: {
++                    data.enforceInterface(DESCRIPTOR);
++                    notify(data.readInt(), data.readString());
++                    reply.writeNoException();
++                    return true;
++                }
++            }
++            return super.onTransact(code, data, reply, flags);
++        }
++    }
++
++    @UnsupportedAppUsage
++    IRemoteModule getRemoteModule(int module) throws RemoteException;
++
++    @UnsupportedAppUsage
++    int ismapapplication(int pid) throws RemoteException;
++
++    @UnsupportedAppUsage
++    void notify(int code, String msg) throws RemoteException;
++
++    @UnsupportedAppUsage
++    String procName(int pid) throws RemoteException;
++
++    @UnsupportedAppUsage
++    void sendToSyuServiceAudioInformation(int code, int[] ints, float[] flts, String[] strs)
++            throws RemoteException;
++}
+diff --git a/core/java/com/syu/ipc/ModuleCallbackList.java b/core/java/com/syu/ipc/ModuleCallbackList.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/ModuleCallbackList.java
+@@ -0,0 +1,178 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Relies on the FYT additions to RemoteCallbackList (updateAll/updateOne, @hide).
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++import android.os.RemoteCallbackList;
++import android.os.RemoteException;
++
++/** @hide */
++public class ModuleCallbackList extends RemoteCallbackList<IModuleCallback> {
++
++    @UnsupportedAppUsage
++    public ModuleCallbackList() {
++    }
++
++    @UnsupportedAppUsage
++    public static void update(IModuleCallback callback, int code, int value) {
++        if (callback != null) {
++            synchronized (callback) {
++                try {
++                    callback.update(code, new int[] {value}, null, null);
++                } catch (RemoteException e) {
++                    e.printStackTrace();
++                }
++            }
++        }
++    }
++
++    @UnsupportedAppUsage
++    public static void update(IModuleCallback callback, int code, int value1, int value2) {
++        if (callback != null) {
++            synchronized (callback) {
++                try {
++                    callback.update(code, new int[] {value1, value2}, null, null);
++                } catch (RemoteException e) {
++                    e.printStackTrace();
++                }
++            }
++        }
++    }
++
++    @UnsupportedAppUsage
++    public static void update(IModuleCallback callback, int code, int value, String str) {
++        if (callback != null) {
++            synchronized (callback) {
++                try {
++                    callback.update(code, new int[] {value}, null, new String[] {str});
++                } catch (RemoteException e) {
++                    e.printStackTrace();
++                }
++            }
++        }
++    }
++
++    @UnsupportedAppUsage
++    public static void update(IModuleCallback callback, int code, String str) {
++        if (callback != null) {
++            synchronized (callback) {
++                try {
++                    callback.update(code, null, null, new String[] {str});
++                } catch (RemoteException e) {
++                    e.printStackTrace();
++                }
++            }
++        }
++    }
++
++    @UnsupportedAppUsage
++    public static void update(IModuleCallback callback, int code, int[] ints) {
++        if (callback != null) {
++            synchronized (callback) {
++                try {
++                    callback.update(code, ints, null, null);
++                } catch (RemoteException e) {
++                    e.printStackTrace();
++                }
++            }
++        }
++    }
++
++    @UnsupportedAppUsage
++    public static void update(IModuleCallback callback, int code, int[] ints, float[] flts,
++            String[] strs) {
++        if (callback != null) {
++            synchronized (callback) {
++                try {
++                    callback.update(code, ints, flts, strs);
++                } catch (RemoteException e) {
++                    e.printStackTrace();
++                }
++            }
++        }
++    }
++
++    @UnsupportedAppUsage
++    public static void update(ModuleCallbackList[] lists, int code, int value) {
++        if (lists == null || code < 0 || code >= lists.length || lists[code] == null) {
++            return;
++        }
++        lists[code].updateAll(code, new int[] {value}, null, null);
++    }
++
++    @UnsupportedAppUsage
++    public static void update(ModuleCallbackList[] lists, int code, int value1, int value2) {
++        if (lists == null || code < 0 || code >= lists.length || lists[code] == null) {
++            return;
++        }
++        lists[code].updateAll(code, new int[] {value1, value2}, null, null);
++    }
++
++    @UnsupportedAppUsage
++    public static void update(ModuleCallbackList[] lists, int code, String str) {
++        if (lists == null || code < 0 || code >= lists.length || lists[code] == null) {
++            return;
++        }
++        lists[code].updateAll(code, null, null, new String[] {str});
++    }
++
++    @UnsupportedAppUsage
++    public static void update(ModuleCallbackList[] lists, int code, int[] ints) {
++        if (lists == null || code < 0 || code >= lists.length || lists[code] == null) {
++            return;
++        }
++        lists[code].updateAll(code, ints, null, null);
++    }
++
++    @UnsupportedAppUsage
++    public static void update(ModuleCallbackList[] lists, int code, int[] ints, float[] flts,
++            String[] strs) {
++        if (lists == null || code < 0 || code >= lists.length || lists[code] == null) {
++            return;
++        }
++        lists[code].updateAll(code, ints, flts, strs);
++    }
++
++    /** Updates lists[code] only when cache[code] changes (stock semantics). */
++    @UnsupportedAppUsage
++    public static void update(ModuleCallbackList[] lists, int[] cache, int code, int value) {
++        if (cache == null || code < 0 || code >= cache.length || cache[code] == value) {
++            return;
++        }
++        cache[code] = value;
++        if (lists == null || code >= lists.length || lists[code] == null) {
++            return;
++        }
++        lists[code].updateAll(code, new int[] {value}, null, null);
++    }
++
++    @Override
++    public synchronized boolean register(IModuleCallback callback) {
++        return super.register(callback);
++    }
++
++    @Override
++    public synchronized boolean unregister(IModuleCallback callback) {
++        return super.unregister(callback);
++    }
++
++    @UnsupportedAppUsage
++    public void update(int code, int value) {
++        updateAll(code, new int[] {value}, null, null);
++    }
++
++    @Override
++    public void updateOne(IModuleCallback callback, int code, int[] ints, float[] flts,
++            String[] strs) {
++        if (callback == null) {
++            return;
++        }
++        try {
++            callback.update(code, ints, flts, strs);
++        } catch (RemoteException e) {
++            e.printStackTrace();
++        }
++    }
++}
+diff --git a/core/java/com/syu/ipc/ModuleObject.java b/core/java/com/syu/ipc/ModuleObject.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/ModuleObject.java
+@@ -0,0 +1,76 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Parcel layout (wire ABI): int[] ints, float[] flts, String[] strs.
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++import android.os.Parcel;
++import android.os.Parcelable;
++
++/** @hide */
++public class ModuleObject implements Parcelable {
++    @UnsupportedAppUsage
++    public static final Parcelable.Creator<ModuleObject> CREATOR =
++            new Parcelable.Creator<ModuleObject>() {
++                @Override
++                public ModuleObject createFromParcel(Parcel in) {
++                    return new ModuleObject(in);
++                }
++
++                @Override
++                public ModuleObject[] newArray(int size) {
++                    return new ModuleObject[size];
++                }
++            };
++
++    @UnsupportedAppUsage
++    public float[] flts;
++    @UnsupportedAppUsage
++    public int[] ints;
++    @UnsupportedAppUsage
++    public String[] strs;
++
++    @UnsupportedAppUsage
++    public ModuleObject() {
++    }
++
++    @UnsupportedAppUsage
++    public ModuleObject(int value) {
++        ints = new int[] {value};
++    }
++
++    @UnsupportedAppUsage
++    public ModuleObject(int value, String str) {
++        ints = new int[] {value};
++        strs = new String[] {str};
++    }
++
++    private ModuleObject(Parcel in) {
++        ints = in.createIntArray();
++        flts = in.createFloatArray();
++        strs = in.createStringArray();
++    }
++
++    @UnsupportedAppUsage
++    public ModuleObject(String str) {
++        strs = new String[] {str};
++    }
++
++    @UnsupportedAppUsage
++    public ModuleObject(int[] values) {
++        ints = values;
++    }
++
++    @Override
++    public int describeContents() {
++        return 0;
++    }
++
++    @Override
++    public void writeToParcel(Parcel dest, int flags) {
++        dest.writeIntArray(ints);
++        dest.writeFloatArray(flts);
++        dest.writeStringArray(strs);
++    }
++}
+diff --git a/core/java/com/syu/ipc/RemoteModuleBsp.java b/core/java/com/syu/ipc/RemoteModuleBsp.java
+new file mode 100644
+--- /dev/null
++++ b/core/java/com/syu/ipc/RemoteModuleBsp.java
+@@ -0,0 +1,65 @@
++/*
++ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * Module 0 of the syu binder: clients register IModuleCallbacks per code
++ * (0..9); system_server fans events out through DataSyu.MCLS.
++ */
++package com.syu.ipc;
++
++import android.annotation.UnsupportedAppUsage;
++import android.os.RemoteException;
++import android.util.Log;
++
++/** @hide */
++public class RemoteModuleBsp extends IRemoteModule.Stub {
++    private static final RemoteModuleBsp INSTANCE = new RemoteModuleBsp();
++
++    private RemoteModuleBsp() {
++    }
++
++    @UnsupportedAppUsage
++    public static RemoteModuleBsp getInstance() {
++        return INSTANCE;
++    }
++
++    @Override
++    public void cmd(int code, int[] ints, float[] flts, String[] strs) throws RemoteException {
++    }
++
++    @Override
++    public ModuleObject get(int code, int[] ints, float[] flts, String[] strs)
++            throws RemoteException {
++        return null;
++    }
++
++    @Override
++    public void register(IModuleCallback callback, int code, int update) throws RemoteException {
++        Log.i("fyt_service", "----register register----");
++        if (callback != null && code >= 0 && code < 10) {
++            if (DataSyu.MCLS[code] == null) {
++                synchronized (this) {
++                    if (DataSyu.MCLS[code] == null) {
++                        DataSyu.MCLS[code] = new ModuleCallbackList();
++                    }
++                }
++            }
++            DataSyu.MCLS[code].register(callback);
++            // Stock: a client registering for U_BACK_CAR (4) with update != 0
++            // immediately gets the current vehicle state.
++            if (update != 0 && code == FinalBsp.U_BACK_CAR) {
++                ModuleCallbackList.update(DataSyu.MCLS, code, (int[]) null, (float[]) null,
++                        new String[] {DataSyu.vechile});
++            }
++        }
++    }
++
++    @Override
++    public void unregister(IModuleCallback callback, int code) throws RemoteException {
++        // Stock indexes MCLS without a bounds check; keep the null checks and add
++        // the bounds check so a bad client cannot throw inside system_server.
++        if (callback == null || code < 0 || code >= DataSyu.MCLS.length
++                || DataSyu.MCLS[code] == null) {
++            return;
++        }
++        DataSyu.MCLS[code].unregister(callback);
++    }
++}
+diff --git a/services/core/java/com/android/server/MGesture.java b/services/core/java/com/android/server/MGesture.java
+new file mode 100644
+--- /dev/null
++++ b/services/core/java/com/android/server/MGesture.java
+@@ -0,0 +1,206 @@
++/*
++ * FYT head unit compatibility: pointer listener registered by RemoteToolkitBsp.
++ * Forwards touch down/up (code 5, FinalBsp.U_TOUCH_STATUS) and, when
++ * ro.sys.touchGesture != 0, multi-finger gestures (code 7, U_GUESTURE) to the
++ * syu clients (com.syu.ms).
++ *
++ * Re-created from the stock FYT services.jar (jadx). The control flow of
++ * onPointerEvent() follows stock behaviour exactly.
++ * TODO(fyt): jadx restructured onPointerEvent(); re-check against
++ * `jadx --show-bad-code` of MGesture if touch reports look wrong (e.g. with
++ * gestures disabled, ACTION_UP is never forwarded, only DOWN/POINTER_DOWN).
++ */
++package com.android.server;
++
++import android.os.Handler;
++import android.os.SystemProperties;
++import android.util.Slog;
++import android.view.MotionEvent;
++import android.view.WindowManagerPolicyConstants;
++
++class MGesture implements WindowManagerPolicyConstants.PointerEventListener {
++    static final int APP_GESTURE_FIVE_LONG_PRESS = 13;
++    static final int APP_GESTURE_FIVE_TAP = 12;
++    static final int APP_GESTURE_FOUR_TAP = 11;
++    static final int APP_GESTURE_NONE = 0;
++    static final int APP_GESTURE_THREE_DOWN = 8;
++    static final int APP_GESTURE_THREE_LEFT = 6;
++    static final int APP_GESTURE_THREE_RIGHT = 5;
++    static final int APP_GESTURE_THREE_TAP = 10;
++    static final int APP_GESTURE_THREE_UP = 7;
++    static final int APP_GESTURE_TWO_DOWN = 4;
++    static final int APP_GESTURE_TWO_LEFT = 2;
++    static final int APP_GESTURE_TWO_RIGHT = 1;
++    static final int APP_GESTURE_TWO_TAP = 9;
++    static final int APP_GESTURE_TWO_UP = 3;
++    static final int GESTURE_ID = 7;
++    static final int G_LONG_RESS = 7;
++    static final int G_MOVE_DOWN = 4;
++    static final int G_MOVE_LEFT = 5;
++    static final int G_MOVE_RIGHT = 6;
++    static final int G_MOVE_UP = 3;
++    static final int G_TAP = 2;
++    static final int G_ZOOM_IN = 8;
++    static final int G_ZOOM_OUT = 9;
++    static final int LONGPRESS_TIME = 2000;
++    static final String TAG = "lsec";
++    static final int TOUCH_ID = 5;
++    static final int T_DOWN = 1;
++    static final int T_UP = 0;
++
++    RemoteToolkitBsp callback;
++    boolean gestureEnable;
++    int num;
++    MotionEvent moveStart = null;
++    Runnable longPress = new Runnable() {
++        @Override
++        public void run() {
++            if (num > 0) {
++                gesture(G_LONG_RESS, num);
++            }
++        }
++    };
++    Handler mHandler = new Handler();
++
++    MGesture(RemoteToolkitBsp toolkit) {
++        callback = toolkit;
++        gestureEnable = SystemProperties.getInt("ro.sys.touchGesture", 0) != 0;
++    }
++
++    void gesture(int g, int fingers) {
++        Slog.i(TAG, "gesture " + getGesture(g) + " finger:" + fingers);
++        if (g == G_LONG_RESS) {
++            g = APP_GESTURE_FIVE_LONG_PRESS;
++        } else if (g == G_TAP) {
++            g = (fingers + APP_GESTURE_TWO_TAP) - 2;
++        } else if (g >= G_MOVE_UP && g <= G_MOVE_RIGHT) {
++            if (fingers == 2) {
++                if (g == G_MOVE_UP) {
++                    g = APP_GESTURE_TWO_UP;
++                } else if (g == G_MOVE_DOWN) {
++                    g = APP_GESTURE_TWO_DOWN;
++                } else if (g == G_MOVE_LEFT) {
++                    g = APP_GESTURE_TWO_LEFT;
++                } else if (g == G_MOVE_RIGHT) {
++                    g = APP_GESTURE_TWO_RIGHT;
++                }
++            } else if (fingers == 3) {
++                if (g == G_MOVE_UP) {
++                    g = APP_GESTURE_THREE_UP;
++                } else if (g == G_MOVE_DOWN) {
++                    g = APP_GESTURE_THREE_DOWN;
++                } else if (g == G_MOVE_LEFT) {
++                    g = APP_GESTURE_THREE_LEFT;
++                } else if (g == G_MOVE_RIGHT) {
++                    g = APP_GESTURE_THREE_RIGHT;
++                }
++            } else {
++                return;
++            }
++        }
++        RemoteToolkitBsp.callClient(GESTURE_ID, new int[] {g, 0}, null, null);
++    }
++
++    String getGesture(int g) {
++        switch (g) {
++            case G_TAP: return "G_TAP";
++            case G_MOVE_UP: return "G_MOVE_UP";
++            case G_MOVE_DOWN: return "G_MOVE_DOWN";
++            case G_MOVE_LEFT: return "G_MOVE_LEFT";
++            case G_MOVE_RIGHT: return "G_MOVE_RIGHT";
++            case G_LONG_RESS: return "G_LONG_RESS";
++            case G_ZOOM_IN: return "G_ZOOM_IN";
++            case G_ZOOM_OUT: return "G_ZOOM_OUT";
++            default: return "unknown";
++        }
++    }
++
++    @Override
++    public void onPointerEvent(MotionEvent ev) {
++        final int action = ev.getActionMasked();
++        if (!gestureEnable && action != MotionEvent.ACTION_DOWN
++                && action != MotionEvent.ACTION_POINTER_DOWN) {
++            return;
++        }
++        final int index = ev.getActionIndex();
++        ev.getPointerId(index);
++        mHandler.removeCallbacks(longPress);
++
++        if (action == MotionEvent.ACTION_DOWN) {
++            num = ev.getPointerCount();
++            touch(T_UP /* stock sends 0 on down */, ev.getX(index), ev.getY(index));
++            if (gestureEnable && num == 5) {
++                mHandler.postDelayed(longPress, LONGPRESS_TIME);
++            }
++            return;
++        }
++
++        if (action == MotionEvent.ACTION_UP) {
++            if (ev.getEventTime() - ev.getDownTime() < 150 && num > 1) {
++                gesture(G_TAP, num);
++            }
++            num = 0;
++        } else if (action == MotionEvent.ACTION_MOVE) {
++            if (moveStart == null) {
++                moveStart = MotionEvent.obtain(ev);
++            } else {
++                processMove(ev);
++            }
++            return;
++        } else if (action != MotionEvent.ACTION_CANCEL
++                && action != MotionEvent.ACTION_POINTER_DOWN
++                && action != MotionEvent.ACTION_POINTER_UP) {
++            return;
++        }
++        // UP, CANCEL, POINTER_DOWN, POINTER_UP (stock, see TODO above)
++        touch(T_DOWN /* stock sends 1 here */, ev.getX(index), ev.getY(index));
++        if (moveStart != null) {
++            moveStart.recycle();
++            moveStart = null;
++        }
++    }
++
++    void processMove(MotionEvent ev) {
++        final int startCount = moveStart.getPointerCount();
++        final int count = ev.getPointerCount();
++        int[] dir = {0, 0, 0, 0, 0};
++        boolean same = true;
++        if (startCount != count || startCount > 5) {
++            moveStart.recycle();
++            moveStart = null;
++            return;
++        }
++        for (int i = 0; i < count; i++) {
++            float x = ev.getX(i) - moveStart.getX(i);
++            float y = ev.getY(i) - moveStart.getY(i);
++            if (x > 0.0f) {
++                if (y > 0.0f) {
++                    if (x - y > 0.0f && x > 100.0f) dir[i] = G_MOVE_RIGHT;
++                    if (x - y < 0.0f && y > 100.0f) dir[i] = G_MOVE_DOWN;
++                } else {
++                    if (x + y > 0.0f && x > 100.0f) dir[i] = G_MOVE_RIGHT;
++                    if (x + y < 0.0f && y < -100.0f) dir[i] = G_MOVE_UP;
++                }
++            } else if (y > 0.0f) {
++                if (x + y > 0.0f && y > 100.0f) dir[i] = G_MOVE_DOWN;
++                if (x + y < 0.0f && x < -100.0f) dir[i] = G_MOVE_LEFT;
++            } else {
++                if (x - y > 0.0f && y < -100.0f) dir[i] = G_MOVE_UP;
++                if (x - y < 0.0f && x < -100.0f) dir[i] = G_MOVE_LEFT;
++            }
++            if (dir[i] != 0) {
++                same &= (dir[0] == dir[i]);
++            }
++        }
++        if (dir[0] == 0 || !same) {
++            return;
++        }
++        gesture(dir[0], startCount);
++        moveStart.recycle();
++        moveStart = null;
++    }
++
++    void touch(int state, float x, float y) {
++        RemoteToolkitBsp.callClient(TOUCH_ID, new int[] {state}, new float[] {x, y}, null);
++    }
++}
+diff --git a/services/core/java/com/android/server/RemoteToolkitBsp.java b/services/core/java/com/android/server/RemoteToolkitBsp.java
+new file mode 100644
+--- /dev/null
++++ b/services/core/java/com/android/server/RemoteToolkitBsp.java
+@@ -0,0 +1,247 @@
++/*
++ * FYT head unit compatibility: the "syu" binder service (com.syu.ipc.IRemoteToolkit),
++ * registered by SystemServer.startOtherServices().
++ *
++ * Re-created from the stock FYT services.jar (build 35420, jadx). Behaviour
++ * matches stock except where a comment says otherwise.
++ */
++package com.android.server;
++
++import android.content.Context;
++import android.media.IAudioService;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.Message;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.os.SystemProperties;
++import android.util.Log;
++
++import com.android.server.policy.WindowManagerPolicy;
++import com.syu.ipc.DataSyu;
++import com.syu.ipc.IRemoteModule;
++import com.syu.ipc.IRemoteToolkit;
++import com.syu.ipc.ModuleCallbackList;
++import com.syu.ipc.RemoteModuleBsp;
++
++import java.io.FileInputStream;
++import java.io.FileNotFoundException;
++import java.io.IOException;
++
++/** @hide */
++public class RemoteToolkitBsp extends IRemoteToolkit.Stub {
++    private static final String TAG = "lsec";
++    private static Handler mHandler;
++    private static IAudioService sService;
++
++    private static final String[] NAVI_PACKAGES = {
++        "cld.navi.mobile.mainframe", "title.navi", "cld.navi.c2802.mainframe",
++        "com.navngo.igo.javaclient", "com.autonavi.xmgd.navigator", "com.autonavi.xmgd.navigator",
++        "cn.com.tiros.android.navidog", "cn.com.tiros.android.navidog",
++        "cn.com.tiros.android.navidog4x", "com.mapbar.android.mapnavi",
++        "com.mapbar.android.mapnavi", "com.pdager", "com.raxtone.flynavi", "com.uu.uunavi",
++        "com.baidu.navi", "com.mapbar.android.mapbarmap", "com.autonavi.amapauto", "cld.navi",
++        "com.google.android.apps.maps",
++    };
++
++    int fyt_value = -1;
++    private Context mContext;
++    private MGesture mReciver;
++    WindowManagerPolicy.WindowManagerFuncs mWM;
++
++    static class SyuData {
++        float[] mflts;
++        int[] mints;
++        String[] mstrs;
++
++        SyuData(int[] ints, float[] flts, String[] strs) {
++            mints = ints;
++            mflts = flts;
++            mstrs = strs;
++        }
++    }
++
++    public RemoteToolkitBsp(Context context, WindowManagerPolicy.WindowManagerFuncs wm) {
++        String haveSlipKey = SystemProperties.get("ro.lsec.haveslipkey", "0");
++        mContext = context;
++        mWM = wm;
++        createHandler();
++        monitorInput();
++        // Stock: Integer.parseInt() without a guard (a bad prop value would crash
++        // system_server). We fall back to 0.
++        int slip = 0;
++        try {
++            slip = Integer.parseInt(haveSlipKey);
++        } catch (NumberFormatException e) {
++            Log.w(TAG, "bad ro.lsec.haveslipkey=" + haveSlipKey);
++        }
++        if (slip != 0) {
++            readFytVolume();
++        }
++    }
++
++    /** Posts an update to every client registered for {@code code} (FinalBsp.U_*). */
++    public static void callClient(int code, int[] ints, float[] flts, String[] strs) {
++        Handler handler = mHandler;
++        if (handler == null) {
++            return;
++        }
++        handler.sendMessage(handler.obtainMessage(code, new SyuData(ints, flts, strs)));
++    }
++
++    private static IAudioService getService() {
++        if (sService != null) {
++            return sService;
++        }
++        sService = IAudioService.Stub.asInterface(ServiceManager.getService("audio"));
++        return sService;
++    }
++
++    // Stock: polls sys.fyt.volume every ~100 ms forever (only when
++    // ro.lsec.haveslipkey != 0; unset on this unit) and reports changes as code 9.
++    // TODO(fyt): stock busy-loops without sleeping while the value is stable;
++    // kept as-is (only active with ro.lsec.haveslipkey) but worth a sleep later.
++    private void readFytVolume() {
++        new Thread("FytVolume") {
++            @Override
++            public void run() {
++                while (true) {
++                    int value;
++                    try {
++                        value = Integer.parseInt(SystemProperties.get("sys.fyt.volume", "110"));
++                    } catch (NumberFormatException e) {
++                        value = 110;
++                    }
++                    if (value == -1 || value == 110) {
++                        fyt_value = -1;
++                        fytwakeupdelay(10);
++                    } else if (fyt_value != value) {
++                        fyt_value = value;
++                        callClient(9, new int[] {value}, null, null);
++                        Log.e("LF_fyt", "monitorInput! value =  ? " + value);
++                    }
++                }
++            }
++        }.start();
++    }
++
++    void createHandler() {
++        if (mHandler == null) {
++            // Stock: HandlerThread("lsec", -16) = THREAD_PRIORITY_URGENT_DISPLAY.
++            HandlerThread thread = new HandlerThread(TAG, Process.THREAD_PRIORITY_URGENT_DISPLAY);
++            thread.start();
++            mHandler = new Handler(thread.getLooper()) {
++                @Override
++                public void handleMessage(Message msg) {
++                    try {
++                        SyuData d = (SyuData) msg.obj;
++                        ModuleCallbackList.update(DataSyu.MCLS, msg.what, d.mints, d.mflts,
++                                d.mstrs);
++                    } catch (Exception e) {
++                        Log.e(TAG, "mainService_err", e);
++                    }
++                }
++            };
++        }
++    }
++
++    public int findnavi(String name) {
++        if (name == null) {
++            return 0;
++        }
++        for (String pkg : NAVI_PACKAGES) {
++            if (name.startsWith(pkg)) {
++                return 1;
++            }
++        }
++        String persistNavi = SystemProperties.get("persist.sys.navi.packagename");
++        String navi = SystemProperties.get("sys.navi.packagename");
++        if (name.equals(persistNavi) || name.equals(navi)) {
++            return 1;
++        }
++        return 0;
++    }
++
++    void fytwakeupdelay(int ticks) {
++        try {
++            Thread.sleep(ticks * 10);
++        } catch (InterruptedException e) {
++        }
++    }
++
++    @Override
++    public IRemoteModule getRemoteModule(int module) throws RemoteException {
++        Log.i("syu_service", "-----ConstSyu.U_VOL_OPERATION----");
++        if (module != 0) {
++            return null;
++        }
++        return RemoteModuleBsp.getInstance();
++    }
++
++    private static String readCmdline(int pid, String what) {
++        try (FileInputStream in = new FileInputStream("/proc/" + pid + "/cmdline")) {
++            byte[] buf = new byte[256];
++            int len = in.read(buf);
++            if (len < 0) {
++                len = 0;
++            }
++            for (int i = 0; i < len; i++) {
++                if (buf[i] == 0) {
++                    len = i;
++                    break;
++                }
++            }
++            return new String(buf, 0, len);
++        } catch (FileNotFoundException e) {
++            Log.e(TAG, what + " FileNotFound!");
++        } catch (IOException e) {
++            Log.e(TAG, what + " IOException");
++        }
++        return null;
++    }
++
++    /** Called by the patched AudioTrack for every new stream (navigation mixing). */
++    @Override
++    public int ismapapplication(int pid) {
++        String name = readCmdline(pid, "ismapapplication");
++        // Stock dereferences a null name (process gone) and throws back to the
++        // caller; we return 0 instead.
++        if (name == null) {
++            return 0;
++        }
++        if (findnavi(name) == 1) {
++            return 1;
++        }
++        return (name.equals(SystemProperties.get("persist.sys.navi.packagename"))
++                || name.equals(SystemProperties.get("sys.navi.packagename"))
++                || name.equals(SystemProperties.get("sys.lsec.systemstream"))) ? 1 : 0;
++    }
++
++    void monitorInput() {
++        mReciver = new MGesture(this);
++        mWM.registerPointerEventListener(mReciver, 0 /* DEFAULT_DISPLAY */);
++    }
++
++    @Override
++    public void notify(int code, String msg) {
++        Log.i(TAG, "notify: " + code + " " + msg);
++    }
++
++    @Override
++    public String procName(int pid) {
++        return readCmdline(pid, "procName");
++    }
++
++    @Override
++    public synchronized void sendToSyuServiceAudioInformation(int code, int[] ints, float[] flts,
++            String[] strs) {
++        callClient(code, ints, flts, strs);
++    }
++
++    /** Stock: vehicle (reverse) state, pushed as code 4 (U_BACK_CAR). */
++    public void stateNotify(String state) {
++        DataSyu.vechile = state;
++        callClient(4, null, null, new String[] {state});
++    }
++}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -1835,6 +1835,21 @@
+                 traceEnd();
+             }
+ 
++            // FYT head units: "syu" binder (com.syu.ipc.IRemoteToolkit) used by com.syu.ms
++            // and the FYT framework hooks. Same position as stock FYT (after the
++            // background job schedules, before ShortcutService). Stock has no try/catch;
++            // we keep system_server alive if it fails.
++            // TODO(fyt): stock registers it unconditionally; gate on /sys/fytver if this
++            // tree is ever shared with non-FYT devices.
++            traceBeginAndSlog("StartSyuService");
++            try {
++                Slog.i(TAG, "SYU Service");
++                ServiceManager.addService("syu", new RemoteToolkitBsp(context, wm));
++            } catch (Throwable e) {
++                reportWtf("starting SYU Service", e);
++            }
++            traceEnd();
++
+             // LauncherAppsService uses ShortcutService.
+             traceBeginAndSlog("StartShortcutServiceLifecycle");
+             mSystemServiceManager.startService(ShortcutService.Lifecycle.class);

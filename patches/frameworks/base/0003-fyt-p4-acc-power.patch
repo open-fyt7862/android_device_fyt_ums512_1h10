@@ -1,0 +1,288 @@
+diff --git a/services/core/java/com/android/server/power/LsecPower.java b/services/core/java/com/android/server/power/LsecPower.java
+new file mode 100644
+index 0000000..67090b5
+--- /dev/null
++++ b/services/core/java/com/android/server/power/LsecPower.java
+@@ -0,0 +1,160 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.power;
++
++import android.Manifest;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.SystemProperties;
++import android.util.Slog;
++
++import java.io.FileWriter;
++import java.io.IOException;
++
++/**
++ * FYT head-unit power glue (patch P4, build 4 scope), re-implemented from the behaviour of stock
++ * build 35420.
++ *
++ * com.syu.ms owns the MCU link. It broadcasts action "com.syu.ms" with int extra "cmd.acc"
++ * (1 = ACC on, 0 = ACC off) and runs the MCU sleep handshake itself, ending in
++ * PowerManager.goToSleep(). This class only does the framework side:
++ *  - tracks the ACC state from that broadcast (sender must hold DEVICE_POWER; com.syu.ms is
++ *    the system UID);
++ *  - while ACC is off and P4 is enabled, PowerManagerService ignores partial wake locks once
++ *    ASLEEP, so the SoC can suspend (P4a);
++ *  - goToSleep with ACC off: sys.fyt.sleep=yes, USB port to device mode (cuts host VBUS), as stock;
++ *  - wakeUp after such a sleep: sys.fyt.sleep=false, USB back to host power, as stock.
++ *
++ * Off switch: persist.fyt.p4=0 turns all of it off at the next ACC broadcast or sleep
++ * (no reboot needed). Screen policy, audio "accState", Bluetooth, location and the amp mute
++ * are deliberately not in build 4 (review B10, B6, B12, A5).
++ */
++public final class LsecPower {
++    private static final String TAG = "Lsec";
++
++    private static final String ACTION_SYU_MS = "com.syu.ms";
++    private static final String EXTRA_ACC = "cmd.acc";
++    private static final String PROP_ENABLED = "persist.fyt.p4";
++    private static final String USB_MODE_PATH =
++            "/sys/devices/platform/soc/soc:aon/5fff0000.usb/host_dev";
++
++    private final Context mContext;
++    private final PowerManagerService mPm;
++    private final Handler mHandler;
++    /** Keeps the SoC up until the posted sleep-side work has run (review A2/B4). */
++    private final SuspendBlocker mSleepWorkBlocker;
++    private final boolean mScreenTimeout;
++
++    /** Last ACC state from com.syu.ms. True until the first broadcast (safe: no suspend). */
++    private volatile boolean mAccOnRaw = true;
++    private volatile boolean mEnabled;
++    /** Set by sleep() when it changed the USB mode; wakeup() undoes only what sleep() did. */
++    private boolean mSideEffectsApplied; // guarded by PowerManagerService.mLock
++
++    private final class AccReceiver extends BroadcastReceiver {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (!intent.hasExtra(EXTRA_ACC)) {
++                return; // other com.syu.ms broadcasts reuse the same action
++            }
++            final boolean on = intent.getIntExtra(EXTRA_ACC, -1) != 0;
++            final boolean enabled = readEnabled();
++            Slog.d(TAG, "acc " + (on ? "on" : "off") + (enabled ? "" : " (P4 off)"));
++            if (mAccOnRaw != on || mEnabled != enabled) {
++                mAccOnRaw = on;
++                mEnabled = enabled;
++                mPm.updateAcc();
++            }
++        }
++    }
++
++    LsecPower(Context context, PowerManagerService pm, SuspendBlocker sleepWorkBlocker) {
++        mContext = context;
++        mPm = pm;
++        mSleepWorkBlocker = sleepWorkBlocker;
++        mScreenTimeout = SystemProperties.getBoolean("ro.fyt.screen_timeout", false);
++        mEnabled = readEnabled();
++        HandlerThread t = new HandlerThread("lsec");
++        t.start();
++        mHandler = new Handler(t.getLooper());
++    }
++
++    void init() {
++        IntentFilter filter = new IntentFilter(ACTION_SYU_MS);
++        mContext.registerReceiver(new AccReceiver(), filter,
++                Manifest.permission.DEVICE_POWER, mHandler);
++    }
++
++    private static boolean readEnabled() {
++        return SystemProperties.getBoolean(PROP_ENABLED, true);
++    }
++
++    /** True when the P4a suspend overrides apply: P4 on and the last ACC broadcast said off. */
++    boolean suspendOverrideActive() {
++        return mEnabled && !mAccOnRaw;
++    }
++
++    /** True when P4 replaces the screen-off timeout (ro.fyt.screen_timeout=1 restores AOSP). */
++    boolean noScreenTimeout() {
++        return mEnabled && !mScreenTimeout;
++    }
++
++    /** True when P4 is on at all (used for "never dim" and "CPU up while not asleep"). */
++    boolean enabled() {
++        return mEnabled;
++    }
++
++    /** Called from PowerManagerService.reallyGoToSleepNoUpdateLocked (PMS lock held). */
++    void sleep() {
++        mEnabled = readEnabled();
++        if (!suspendOverrideActive()) {
++            // Power key or timeout sleep with ACC on, or P4 off: behave like AOSP.
++            Slog.d(TAG, "sleep: no FYT side effects (acc on or P4 off)");
++            return;
++        }
++        Slog.d(TAG, "sleep: acc off");
++        mSideEffectsApplied = true;
++        SystemProperties.set("sys.fyt.sleep", "yes");
++        mSleepWorkBlocker.acquire();
++        mHandler.post(() -> {
++            try {
++                setUsb(false);
++            } finally {
++                mSleepWorkBlocker.release();
++            }
++        });
++    }
++
++    /** Called from PowerManagerService.wakeUpNoUpdateLocked (PMS lock held). */
++    void wakeup() {
++        if (!mSideEffectsApplied) {
++            return;
++        }
++        Slog.d(TAG, "wakeup: undo sleep side effects");
++        mSideEffectsApplied = false;
++        SystemProperties.set("sys.fyt.sleep", "false");
++        mHandler.post(() -> setUsb(true));
++    }
++
++    private static void setUsb(boolean host) {
++        // Same values and order as stock: host = "power_host"; device = "device" then "power_device".
++        try (FileWriter w = new FileWriter(USB_MODE_PATH, false)) {
++            if (!host) {
++                w.write("device");
++                w.flush();
++            }
++            w.write(host ? "power_host" : "power_device");
++            w.flush();
++            Slog.d(TAG, "usb " + (host ? "power_host" : "device, power_device"));
++        } catch (IOException e) {
++            Slog.e(TAG, "Failed to set usb mode", e);
++        }
++    }
++}
+diff --git a/services/core/java/com/android/server/power/PowerManagerService.java b/services/core/java/com/android/server/power/PowerManagerService.java
+index ca37b59..4c8d7cc 100644
+--- a/services/core/java/com/android/server/power/PowerManagerService.java
++++ b/services/core/java/com/android/server/power/PowerManagerService.java
+@@ -452,6 +452,9 @@ public final class PowerManagerService extends SystemService
+ 
+     private boolean mEnableAutoSuspendConfig;
+ 
++    // FYT (P4): ACC on/off and sleep/wake side effects, see LsecPower.java.
++    LsecPower mLsecPower;
++
+     // The minimum screen off timeout, in milliseconds.
+     private long mMinimumScreenOffTimeoutConfig;
+ 
+@@ -914,6 +917,10 @@ public final class PowerManagerService extends SystemService
+             mDisplayManagerInternal.initPowerManagement(
+                     mDisplayPowerCallbacks, mHandler, sensorManager);
+ 
++            // FYT (P4): stock creates LsecPower here (PowerManagerService.systemReady).
++            mLsecPower = new LsecPower(mContext, this,
++                    mInjector.createSuspendBlocker(this, "PowerManagerService.Lsec"));
++
+             try {
+                 final ForegroundProfileObserver observer = new ForegroundProfileObserver();
+                 ActivityManager.getService().registerUserSwitchObserver(observer, TAG);
+@@ -1024,6 +1031,17 @@ public final class PowerManagerService extends SystemService
+         filter = new IntentFilter();
+         filter.addAction(Intent.ACTION_DOCK_EVENT);
+         mContext.registerReceiver(new DockReceiver(), filter, null, mHandler);
++
++        // FYT (P4): ACC receiver for the "com.syu.ms" broadcast (extra "cmd.acc").
++        mLsecPower.init();
++    }
++
++    /** FYT (P4): called by LsecPower when the ACC state or the P4 switch changes. */
++    void updateAcc() {
++        synchronized (mLock) {
++            mDirty |= DIRTY_WAKE_LOCKS | DIRTY_SETTINGS;
++            updatePowerStateLocked();
++        }
+     }
+ 
+     @VisibleForTesting
+@@ -1597,6 +1615,10 @@ public final class PowerManagerService extends SystemService
+             mNotifier.onWakeUp(reason, details, reasonUid, opPackageName, opUid);
+             userActivityNoUpdateLocked(
+                     eventTime, PowerManager.USER_ACTIVITY_EVENT_OTHER, 0, reasonUid);
++            // FYT (P4): USB back to host power after an ACC-off sleep (stock LsecPower.wakeup()).
++            if (mLsecPower != null) {
++                mLsecPower.wakeup();
++            }
+         } finally {
+             Trace.traceEnd(Trace.TRACE_TAG_POWER);
+         }
+@@ -1716,6 +1738,10 @@ public final class PowerManagerService extends SystemService
+         try {
+             Slog.i(TAG, "Sleeping (uid " + uid +")...");
+ 
++            // FYT (P4): sys.fyt.sleep, USB to device mode with ACC off (stock LsecPower.sleep()).
++            if (mLsecPower != null) {
++                mLsecPower.sleep();
++            }
+             setWakefulnessLocked(WAKEFULNESS_ASLEEP, PowerManager.GO_TO_SLEEP_REASON_TIMEOUT,
+                     eventTime);
+         } finally {
+@@ -2067,6 +2093,18 @@ public final class PowerManagerService extends SystemService
+         switch (wakeLock.mFlags & PowerManager.WAKE_LOCK_LEVEL_MASK) {
+             case PowerManager.PARTIAL_WAKE_LOCK:
+                 if (!wakeLock.mDisabled) {
++                    // FYT (P4): stock ignores partial wake locks once asleep, except alarm ones.
++                    // com.syu.ms holds a partial wake lock for its whole life (App.onCreate), so
++                    // without this the SoC never suspends after the MCU sleep handshake.
++                    // Deviation from stock: only while ACC is off, so a power-key or timeout sleep
++                    // with ACC on behaves like AOSP (no suspend while driving).
++                    // The sleep-work suspend blocker in LsecPower is not a wake lock, so the
++                    // USB write still finishes before suspend.
++                    if (mWakefulness == WAKEFULNESS_ASLEEP && mLsecPower != null
++                            && mLsecPower.suspendOverrideActive()
++                            && !"*alarm*".equals(wakeLock.mTag)) {
++                        return 0;
++                    }
+                     // We only respect this if the wake lock is not disabled.
+                     return WAKE_LOCK_CPU;
+                 }
+@@ -2354,6 +2392,13 @@ public final class PowerManagerService extends SystemService
+         if (sleepTimeout >= 0) {
+             timeout = Math.min(timeout, sleepTimeout);
+         }
++        // FYT (P4): no screen timeout; the screen goes off only through ACC off (com.syu.ms).
++        // Stock returns Long.MAX_VALUE, which overflows "mLastUserActivityTime + timeout" and
++        // only works because stock also forces isBeingKeptAwakeLocked() to true. Integer.MAX_VALUE
++        // (24.8 days) cannot overflow (review A1/B1). ro.fyt.screen_timeout=1 restores AOSP.
++        if (mLsecPower != null && mLsecPower.noScreenTimeout()) {
++            return Integer.MAX_VALUE;
++        }
+         return Math.max(timeout, mMinimumScreenOffTimeoutConfig);
+     }
+ 
+@@ -2750,6 +2795,10 @@ public final class PowerManagerService extends SystemService
+             return DisplayPowerRequest.POLICY_BRIGHT;
+         }
+ 
++        // FYT (P4): a head unit never dims (stock returns POLICY_BRIGHT here as well).
++        if (mLsecPower != null && mLsecPower.enabled()) {
++            return DisplayPowerRequest.POLICY_BRIGHT;
++        }
+         return DisplayPowerRequest.POLICY_DIM;
+     }
+ 
+@@ -2841,7 +2890,11 @@ public final class PowerManagerService extends SystemService
+      * This function must have no other side-effects.
+      */
+     private void updateSuspendBlockerLocked() {
+-        final boolean needWakeLockSuspendBlocker = ((mWakeLockSummary & WAKE_LOCK_CPU) != 0);
++        // FYT (P4): stock also keeps the CPU up whenever it is not ASLEEP, so the SoC cannot
++        // suspend during the ACC-off screen-off phase before the MCU sleep handshake has finished.
++        final boolean needWakeLockSuspendBlocker = ((mWakeLockSummary & WAKE_LOCK_CPU) != 0)
++                || (mLsecPower != null && mLsecPower.enabled()
++                        && mWakefulness != WAKEFULNESS_ASLEEP);
+         final boolean needDisplaySuspendBlocker = needDisplaySuspendBlockerLocked();
+         final boolean autoSuspend = mEnableAutoSuspendConfig && !needDisplaySuspendBlocker;
+         final boolean interactive = mDisplayPowerRequest.isBrightOrDim();

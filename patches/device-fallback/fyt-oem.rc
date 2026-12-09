@@ -1,0 +1,15 @@
+# FYT P0 fallback (device tree, installed to /system/etc/init/fyt-oem.rc).
+# Use instead of / in addition to patches/system/core/0001-fyt-load-oem-props.patch.
+#
+# early-init runs before any "class core/main" service and long before
+# com.syu.ms (an app) starts, so every ro.fyt.* prop exists before it is read.
+# /fem is already mounted by the stock first-stage fstab.
+
+on early-init
+    # Without the system/core patch the root image has a real /oem directory
+    # (no BOARD_FYT_OEM_LINK), so make /oem show the oem partition with a bind
+    # mount. TODO(fyt): verify the bind mount is visible in the default mount
+    # namespace used by zygote/apps (Q clones it from the bootstrap namespace;
+    # / is MS_SHARED, so it should propagate). Check `ls /oem/app` from adb shell.
+    mount none /fem /oem bind
+    exec - root root -- /system/bin/sh /system/bin/fyt_props.sh

@@ -1,0 +1,11 @@
+# Personal build options.
+fyt-config.local.mk
+# Opt-in personal files (see prebuilt/README.md): ADB key, Wi-Fi seed, LibreHU APK.
+prebuilt/adb_keys
+prebuilt/wifi/
+prebuilt/librehu/*.apk
+__pycache__/
+*.pyc
+# Signing keys and stick output for tools/ota/build_sticks.py.
+keys/
+sticks/

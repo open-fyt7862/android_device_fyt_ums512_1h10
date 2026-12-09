@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# Read-only checks on a finished build, before anything goes on a USB stick.
+# Collects the "after the build" checks from the 2026-12-08 reviews.
+# Runs inside the lineage-build WSL distro:
+#   wsl -d lineage-build -u angelo -- bash /mnt/d/android-build/xfer/postbuild-check.sh
+# Prints PASS / FAIL / INFO per check and a summary. Changes nothing in the tree.
+set -uo pipefail
+TOP=~/android/lineage
+P=$TOP/out/target/product/ums512_1h10
+DT=$TOP/device/fyt/ums512_1h10
+VP=$TOP/vendor/fyt/ums512_1h10/prebuilt   # stock kernel, DTB, vendor.img (vendor repo)
+OTA=${1:-$P/fyt-lineage-ota.zip}
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+fails=0
+pass() { echo "PASS  $*"; }
+fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
+info() { echo "INFO  $*"; }
+
+cd "$TOP" || exit 1
+[ -f "$OTA" ] || { echo "no OTA at $OTA"; exit 1; }
+info "OTA $OTA ($(stat -c %s "$OTA") bytes)"
+
+# 1. What the package writes: only boot + the four logical partitions in super (boot-flash review).
+unzip -p "$OTA" dynamic_partitions_op_list > "$W/ops" 2>/dev/null
+if [ -s "$W/ops" ]; then
+  info "op list:"; sed 's/^/        /' "$W/ops"
+  bad=$(grep -E '^(add|resize|remove) ' "$W/ops" | awk '{print $2}' | grep -v -x -E 'system|product|vendor|elable' | sort -u)
+  [ -z "$bad" ] && pass "op list touches only system/product/vendor/elable" || fail "op list touches: $bad"
+else
+  fail "no dynamic_partitions_op_list in the OTA"
+fi
+unzip -p "$OTA" META-INF/com/google/android/updater-script > "$W/us"
+targets=$(grep -oE 'by-name/[a-z_0-9]+|map_partition\("[a-z_0-9]+"\)' "$W/us" | sort -u | tr '\n' ' ')
+info "updater-script targets: $targets"
+others=$(grep -oE 'by-name/[a-z_0-9]+' "$W/us" | sort -u | grep -v -x 'by-name/boot')
+[ -z "$others" ] && pass "only raw partition written is boot" || fail "raw partitions written: $others"
+grep -q 'run_program' "$W/us" && fail "updater-script has run_program (backuptool still in?)" || pass "no run_program (no backuptool)"
+grep -qE 'format\(|wipe' "$W/us" && info "updater-script formats/wipes something: $(grep -nE 'format\(|wipe' "$W/us")" || info "updater-script does not wipe (wipe comes from updatecfg.txt twipe_data)"
+info "metadata:"; unzip -p "$OTA" META-INF/com/android/metadata | sed 's/^/        /'
+
+# 2. boot.img: stock kernel and DTB, stock header values.
+unzip -o -q "$OTA" boot.img -d "$W"
+# 17.1 keeps the unpacker in system/core/mkbootimg (re-review init-sepolicy H1).
+python3 system/core/mkbootimg/unpack_bootimg.py --boot_img "$W/boot.img" --out "$W/u" > "$W/hdr" 2>&1
+if [ ! -s "$W/u/kernel" ]; then
+  fail "could not unpack boot.img:"; sed 's/^/        /' "$W/hdr"
+fi
+
+# Stock header values (BoardConfig.mk; R07). unpack_bootimg prints addresses as base + offset, base 0.
+# Format checked against the boot.img of the 2026-12-08 build (unpack_bootimg prints %#x).
+for want in 'boot image header version: 2' 'page size: 2048' 'kernel load address: 0x8000' \
+            'ramdisk load address: 0x5400000' 'second bootloader load address: 0xf00000' \
+            'kernel tags load address: 0x100' 'dtb address: 0x1371000'; do
+  grep -qx "$want" "$W/hdr" && pass "header: $want" || fail "header mismatch, expected '$want'"
+done
+cmp -s "$W/u/kernel" "$VP/kernel" && pass "boot kernel = stock prebuilt" || fail "boot kernel differs from prebuilt/kernel"
+cmp -s "$W/u/dtb" "$VP"/dtb/*.dtb && pass "boot dtb = stock prebuilt" || fail "boot dtb differs from prebuilt/dtb"
+mkdir -p "$W/rd" && (cd "$W/rd" && gzip -dc "$W/u/ramdisk" | cpio -idm --quiet 2>/dev/null)
+grep -q recovery_keep_fyt "$W/rd/fstab.ums512_1h10" 2>/dev/null && pass "ramdisk fstab /recovery points at the dummy device" || fail "ramdisk fstab /recovery not changed"
+
+# 3. Fixes that must be in the system image.
+[ -e "$P/system/priv-app/DeviceTest" ] && fail "DeviceTest still installed (system_server crash; run m installclean)" || pass "DeviceTest not installed"
+[ -f "$P/root/adb_keys" ] || [ -f "$P/system/adb_keys" ] && pass "adb_keys installed" || fail "adb_keys missing (no ADB after the wipe)"
+[ -f "$P/system/bin/bootwatcher" ] && pass "/system/bin/bootwatcher installed (vendor service starts it)" || fail "/system/bin/bootwatcher missing"
+grep -q 'persist.sys.dis_btwatcher' "$P/system/build.prop" && info "bootwatcher is DISABLED in this image (persist.sys.dis_btwatcher in build.prop)" || info "bootwatcher is ON (fires at ~341 s if boot does not complete)"
+for d in elable fem lsecfs; do
+  grep -qE "^/$d[[:space:]]" "$P/system/etc/selinux/plat_file_contexts" && pass "/$d labelled in plat_file_contexts" || fail "/$d has no file label"
+done
+grep -q '^service.adb.tcp.port=5555' "$P/system/build.prop" && pass "Wi-Fi ADB port set" || fail "service.adb.tcp.port missing"
+grep -q '^ro.adb.secure=1' "$P/system/etc/prop.default" && pass "ro.adb.secure=1 (key auth on)" || fail "ro.adb.secure is not 1"
+grep -q 'init_fatal_reboot_target = "recovery"' system/core/init/reboot_utils.cpp && pass "P0c in source (fatal init -> recovery)" || fail "P0c not applied in system/core"
+# ...and in the binaries that were built (first-stage init lives in the ramdisk, second stage in /system).
+[ "$P/system/bin/init" -nt system/core/init/reboot_utils.cpp ] && pass "system/bin/init rebuilt after the P0c change" || fail "system/bin/init is older than reboot_utils.cpp"
+# First-stage init is /init in the boot ramdisk (round 3, R3-4): check the one inside the OTA's boot.img.
+if [ -f "$W/rd/init" ]; then
+  LC_ALL=C grep -a -q "androidboot.init_fatal_reboot_target=" "$W/rd/init" && pass "first-stage init present in boot ramdisk" || fail "boot ramdisk /init looks wrong"
+  [ "$P/ramdisk/init" -nt system/core/init/reboot_utils.cpp ] 2>/dev/null && pass "ramdisk init rebuilt after the P0c change" || fail "ramdisk init is older than reboot_utils.cpp"
+else
+  fail "no /init in the boot ramdisk"
+fi
+# Every carried FYT file must be in the image byte-for-byte as pinned in proprietary-files.txt. This
+# catches an AOSP/LineageOS module replacing a blob at the same path (libusb, libfmjni) and files left
+# in out/ by an earlier build (2026-12-09: DeviceTest and an old libfmjni survived until installclean).
+TFS=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files-*/SYSTEM 2>/dev/null | head -1)
+if [ -n "$TFS" ]; then
+  bad=0; n=0
+  while IFS= read -r line; do
+    case "$line" in ''|\#*) continue;; esac
+    spec=${line#-}; pin=${spec##*|}; spec=${spec%%|*}; spec=${spec%%;*}
+    dest=${spec#*:}  # "src:dest" installs src at dest
+    [ "$pin" = "$spec" ] && continue  # no pin on this line
+    f="$TFS/$dest"; n=$((n + 1))
+    if [ ! -f "$f" ]; then echo "        missing: $dest"; bad=$((bad + 1)); continue; fi
+    got=$(sha1sum "$f" | cut -d' ' -f1)
+    [ "$got" = "$pin" ] || { echo "        sha1 differs: $dest"; bad=$((bad + 1)); }
+  done < "$DT/proprietary-files.txt"
+  [ "$bad" -eq 0 ] && pass "all $n pinned FYT files are in the image unchanged" || fail "$bad of $n pinned FYT files missing or changed (above)"
+else
+  fail "no extracted target-files SYSTEM dir to check the FYT files against"
+fi
+for f in priv-app/DeviceTest lib64/librkinfoDeviceTest.so app/FMRadio priv-app/FMRadio; do
+  [ -e "$TFS/$f" ] && fail "$f is in the image (should be gone)"
+done
+
+# Build 2 config (2026-12-09): nav bar prop and the overlay values compiled into the apks.
+grep -q '^qemu.hw.mainkeys=0' "$P/system/build.prop" && pass "qemu.hw.mainkeys=0 (navigation bar on, P10a)" || fail "qemu.hw.mainkeys=0 missing"
+A2=out/host/linux-x86/bin/aapt2
+res_val() { "$A2" dump resources "$1" 2>/dev/null | grep -A1 -E "(bool|integer)/$2( |$)" | tail -1 | tr -d ' '; }
+v=$(res_val "$P/system/framework/framework-res.apk" config_disableUsbPermissionDialogs)
+echo "$v" | grep -q true && pass "framework-res config_disableUsbPermissionDialogs=true (P8a)" || fail "config_disableUsbPermissionDialogs not true: '$v'"
+SP=$(ls "$P"/system/priv-app/SettingsProvider/SettingsProvider.apk 2>/dev/null)
+v=$(res_val "$SP" def_bluetooth_on)
+echo "$v" | grep -q false && pass "SettingsProvider def_bluetooth_on=false (P9a)" || fail "def_bluetooth_on not false: '$v'"
+v=$(res_val "$SP" def_screen_off_timeout)
+echo "$v" | grep -q 2147483647 && pass "SettingsProvider def_screen_off_timeout=2147483647 (P4b)" || fail "def_screen_off_timeout not set: '$v'"
+
+# ---- Build 3 (2026-12-09) ----
+grep -q 'if (pkg.isSystem())' frameworks/base/services/core/java/com/android/server/pm/permission/PermissionManagerService.java \
+  && pass "P0d in source (no legacy permission review for system apps)" || fail "P0d not applied in frameworks/base"
+grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'host_dev' && fail "init.fyt.rc still switches the USB role (host_dev)" || pass "no USB role switch in init.fyt.rc"
+# ---- Build 4 ----
+# Reverse camera: nativecamera must start once the camera HAL runs.
+grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -A1 'init.svc.vendor.camera-provider-2-4=running' | grep -q 'start nativecamera' \
+  && pass "init.fyt.rc starts nativecamera after the camera provider" || fail "init.fyt.rc does not start nativecamera"
+[ -x "$P/system/bin/nativecamera" ] && pass "system/bin/nativecamera installed" || fail "system/bin/nativecamera missing"
+# P4: ACC power patch in source, adb gadget bind off, POWER key does nothing.
+grep -q 'suspendOverrideActive' frameworks/base/services/core/java/com/android/server/power/LsecPower.java 2>/dev/null \
+  && grep -q 'return Integer.MAX_VALUE;' frameworks/base/services/core/java/com/android/server/power/PowerManagerService.java \
+  && pass "P4 in source (LsecPower, no-overflow screen timeout)" || fail "P4 not applied in frameworks/base"
+UC=$(ls "$P"/system/etc/init/hw/init.usb.configfs.rc "$P"/root/init.usb.configfs.rc 2>/dev/null | head -1)
+if [ -n "$UC" ]; then
+  grep -A3 'configuration "adb"' "$UC" | grep -q '^[[:space:]]*write /config/usb_gadget/g1/UDC' \
+    && fail "init.usb.configfs.rc still binds the adb gadget" || pass "init.usb.configfs.rc: adb gadget bind off (as stock)"
+else
+  fail "init.usb.configfs.rc not found in the image"
+fi
+# Build 5: wired CarPlay usb0 policy rules.
+[ -f "$P/system/bin/fyt_usb0_route.sh" ] && pass "fyt_usb0_route.sh installed" || fail "fyt_usb0_route.sh missing"
+grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'start fyt_usb0_route' \
+  && pass "init.fyt.rc starts fyt_usb0_route" || fail "init.fyt.rc does not start fyt_usb0_route"
+for kv in "integer config_shortPressOnPowerBehavior 0" "integer config_doublePressOnPowerBehavior 0"; do
+  set -- $kv; v=$(res_val "$P/system/framework/framework-res.apk" "$2")
+  if [ "$v" = "()$3" ]; then pass "framework-res $2=$3"; else fail "framework-res $2 is '$v', want $3"; fi
+done
+FR="$P/system/framework/framework-res.apk"
+for kv in "bool config_disableLockscreenByDefault true" "bool config_enableAutoPowerModes false" \
+          "integer config_lowBatteryWarningLevel 0" "integer config_criticalBatteryWarningLevel 0"; do
+  set -- $kv; v=$(res_val "$FR" "$2")
+  if [ "$v" = "()$3" ]; then pass "framework-res $2=$3"; else fail "framework-res $2 is '$v', want $3"; fi
+done
+KL="$P/system/usr/keylayout/goodix-ts.kl"
+if [ -f "$KL" ]; then
+  grep -v '^[[:space:]]*#' "$KL" | grep -q SQL_ && fail "goodix-ts.kl has FYT labels (Android would reject the file)" || pass "goodix-ts.kl installed, AOSP labels only"
+else
+  fail "goodix-ts.kl missing"
+fi
+for f in system/bin/fyt_firstboot.sh system/etc/fyt/apps-disabled.txt system/etc/sysconfig/fyt-power-whitelist.xml; do
+  [ -f "$P/$f" ] && pass "$f installed" || fail "$f missing"
+done
+grep -qx 'com.android.launcher3' "$P/system/etc/fyt/apps-disabled.txt" && fail "apps-disabled.txt disables com.android.launcher3 (Recents provider)" || pass "apps-disabled.txt keeps com.android.launcher3"
+# Wi-Fi seed: present, and 0600 root in the image's fs_config (it holds the password).
+FSC=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files-*/META/filesystem_config.txt 2>/dev/null | head -1)
+if [ -f "$P/system/etc/fyt/WifiConfigStore.xml" ]; then
+  pass "Wi-Fi seed installed"
+  [ -f "$P/system/bin/fyt_wifi_seed.sh" ] && pass "fyt_wifi_seed.sh installed" || fail "fyt_wifi_seed.sh missing"
+  line=$(grep -E '^system/etc/fyt/WifiConfigStore.xml ' "$FSC" 2>/dev/null)
+  echo "$line" | grep -qE ' 0 0 0?600( |$)' && pass "Wi-Fi seed is 0600 root in fs_config" || fail "Wi-Fi seed mode/owner wrong: '$line'"
+else
+  info "no Wi-Fi seed in this image (prebuilt/wifi/WifiConfigStore.xml absent)"
+fi
+# LibreHU launcher: the pinned APK, its allowlist, and every privileged permission it requests allowlisted.
+LA="$P/system/priv-app/LibreHULauncher/LibreHULauncher.apk"
+if [ -f "$LA" ]; then
+  [ "$(sha256sum "$LA" | cut -d' ' -f1)" = 32658ba80819e6fb3057697bfae2aaaa945baed372f34968fe48e4af03bd995e ] \
+    && pass "LibreHU launcher = pinned APK (byte-identical)" || fail "LibreHU launcher bytes differ from the pinned APK"
+  PX="$P/system/etc/permissions/privapp-permissions-librehu.xml"
+  [ -f "$PX" ] && pass "LibreHU privapp allowlist installed" || fail "LibreHU privapp allowlist missing"
+  "$A2" dump permissions "$LA" 2>/dev/null | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort -u > "$W/lhu-perms"
+  "$A2" dump xmltree --file AndroidManifest.xml "$FR" 2>/dev/null | python3 -c '
+import re, sys
+priv = set()
+# One chunk per element: "E: <tag> (line=..)" followed by its "A: ..." attribute lines.
+for chunk in re.split(r"\n\s*E: ", sys.stdin.read()):
+    if not chunk.startswith("permission ("):
+        continue
+    name = re.search(r":name\(0x01010003\)=\"([^\"]+)\"", chunk)
+    level = re.search(r":protectionLevel\(0x01010009\)=(?:\(type 0x11\))?(0x[0-9a-f]+)", chunk)
+    if name and level and int(level.group(1), 16) & 0x10:
+        priv.add(name.group(1))
+print("\n".join(sorted(priv)))' > "$W/fw-priv"
+  missing=$(comm -12 "$W/lhu-perms" "$W/fw-priv" | while read -r p; do grep -q "\"$p\"" "$PX" || echo "$p"; done)
+  n=$(comm -12 "$W/lhu-perms" "$W/fw-priv" | wc -l)
+  [ "$(wc -l < "$W/fw-priv")" -gt 50 ] || fail "could not read framework privileged permissions (parser)"
+  [ -z "$missing" ] && pass "all $n privileged permissions of the LibreHU launcher are allowlisted" \
+    || fail "privileged permissions missing from the allowlist (system_server would crash): $missing"
+  [ -e "$P/system/product/priv-app/TrebuchetQuickStep" ] || [ -e "$P/product/priv-app/TrebuchetQuickStep" ] \
+    && fail "TrebuchetQuickStep still installed" || pass "TrebuchetQuickStep not installed"
+else
+  info "LibreHU launcher not in this image (prebuilt/librehu/ absent)"
+fi
+
+# libopus: the CarPlay plugins link it from /system/lib64 (init-sepolicy review M5).
+if [ -f "$P/system/lib64/libopus.so" ]; then pass "libopus in /system/lib64"; else fail "libopus missing from /system/lib64 (add libopus to PRODUCT_PACKAGES)"; fi
+
+# 4. Split SELinux policy compiles the way init compiles it at boot (init-sepolicy review M1).
+VI=$VP/vendor.img
+mkdir -p "$W/vsel"
+debugfs -R "rdump /etc/selinux $W/vsel" "$VI" >/dev/null 2>&1
+V=$W/vsel/selinux
+if [ -f "$V/vendor_sepolicy.cil" ]; then
+  prod=$(ls "$P"/product/etc/selinux/*.cil 2>/dev/null | tr '\n' ' ')
+  if out/host/linux-x86/bin/secilc -m -M true -G -N -c 30 \
+      "$P/system/etc/selinux/plat_sepolicy.cil" "$P/system/etc/selinux/mapping/29.0.cil" \
+      "$V/plat_pub_versioned.cil" "$V/vendor_sepolicy.cil" $prod \
+      -o /dev/null -f /dev/null > "$W/secilc.log" 2>&1; then
+    pass "secilc: system + stock vendor policy compiles"
+  else
+    fail "secilc failed (init would abort at boot):"; head -20 "$W/secilc.log" | sed 's/^/        /'
+  fi
+else
+  fail "could not read /etc/selinux from prebuilt/vendor.img"
+fi
+
+echo
+[ "$fails" -eq 0 ] && echo "== ALL CHECKS PASSED" || echo "== $fails CHECK(S) FAILED"
+exit "$fails"

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Minimal framework overlay for a car head unit (fixed 1280x720 landscape LVDS panel, no battery,
+     no light sensor, no SIM). The stock device overlay (product/overlay/
+     framework-res__auto_generated_rro_product.apk) is not ported yet; the stock vendor overlay
+     (framework-res__auto_generated_rro_vendor.apk) stays active because vendor is kept.
+-->
+<resources>
+    <!-- No hardware navigation keys on the panel. -->
+    <bool name="config_showNavigationBar">true</bool>
+
+    <!-- Backlight is driven by FYT (MCU/sysfs), not a light sensor (docs:hardware/soc-and-board.md). -->
+    <bool name="config_automatic_brightness_available">false</bool>
+
+    <!-- Fixed landscape panel. -->
+    <bool name="config_supportAutoRotation">false</bool>
+
+    <!-- ACC power, not a battery: do not wake the screen on power events. -->
+    <bool name="config_unplugTurnsOnScreen">false</bool>
+    <bool name="config_dozeAfterScreenOffByDefault">false</bool>
+
+    <!-- The LTE modem is not used in Stage 2 (wifionly product). -->
+    <bool name="config_sms_capable">false</bool>
+    <bool name="config_voice_capable">false</bool>
+
+    <!-- P8a: stock framework-res has true. com.syu.carlink opens phones
+         with UsbManager.openDevice() without asking first, so wired Android Auto fails without it. -->
+    <bool name="config_disableUsbPermissionDialogs">true</bool>
+
+    <!-- Build 3: no lock screen. The keyguard turned the screen off ~10 s after boot and no key could
+         wake it (flash day 2026-12-09). def_lockscreen_disabled does nothing on Android 10; this does
+         (LockPatternUtils.isLockScreenDisabled, build-3 plan review B2). -->
+    <bool name="config_disableLockscreenByDefault">true</bool>
+
+    <!-- Build 3: hard-wired unit, no battery. The battery service reports unplugged (mPlugType=0), so
+         turn off automatic power modes (Doze) and the low/critical battery warnings. -->
+    <bool name="config_enableAutoPowerModes">false</bool>
+    <integer name="config_lowBatteryWarningLevel">0</integer>
+    <integer name="config_criticalBatteryWarningLevel">0</integer>
+
+    <!-- Build 4 (P4 review B3): a POWER press while the screen is on does nothing. The MCU sends
+         KEY_POWER at ACC on; after a quick ACC off/on (fuel stop) Android is still awake, and the AOSP
+         default (1 = go to sleep) would blank the screen while driving. Stock forwards the key to
+         com.syu.ms instead (P3, not ported). Waking from sleep by POWER is unaffected. -->
+    <integer name="config_shortPressOnPowerBehavior">0</integer>
+    <integer name="config_doublePressOnPowerBehavior">0</integer>
+</resources>

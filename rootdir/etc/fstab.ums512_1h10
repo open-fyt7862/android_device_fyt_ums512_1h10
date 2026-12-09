@@ -1,0 +1,47 @@
+# fstab.ums512_1h10 for LineageOS 17.1 on FYT 6315 / Joying JY-TQ160N4G-1 (Unisoc UMS512)
+#
+# Installed as the boot-ramdisk /fstab.ums512_1h10 (first stage) and as the recovery fstab
+# (TARGET_RECOVERY_FSTAB; ota_from_target_files also reads it to find /boot).
+#
+# Sources, merged line for line:
+#   [1] stock first-stage fstab: the stock boot ramdisk's fstab.ums512_1h10
+#   [2] stock second-stage fstab: vendor.img:/etc/fstab.ums512_1h10 (kept vendor; vendor
+#       init.common.rc:64 "mount_all /vendor/etc/fstab.${ro.hardware}" still uses ITS copy)
+#   [3] added here: raw /boot and /recovery for recovery and the OTA generator
+# First-stage init mounts only the first_stage_mount lines; the rest is ignored there.
+# No avb / verify / fileencryption flags anywhere: stock has none (docs:hardware/soc-and-board.md).
+# No dm-verity, no FBE: /data is f2fs and unencrypted (docs:fyt-software/firmware-inventory.md).
+#
+#<src>                                                              <mnt_point>       <type> <mnt_flags and options>                                     <fs_mgr_flags>
+
+# --- [1] first stage (logical partitions in super, group_unisoc) ---
+system                                                              /system           ext4   ro,barrier=1                                                wait,logical,first_stage_mount
+vendor                                                              /vendor           ext4   ro,barrier=1                                                wait,logical,first_stage_mount
+product                                                             /product          ext4   ro,barrier=1                                                wait,logical,first_stage_mount
+elable                                                              /elable           ext4   ro,barrier=1                                                wait,logical,first_stage_mount
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/metadata   /metadata         ext4   nodev,noatime,nosuid,errors=panic                           wait,formattable,first_stage_mount
+# FYT oem partition (1.5 GiB, FYT apps): mounted at /fem exactly like stock; init/init.fyt.rc then
+# provides /oem and /dev/oem_link (stock: /oem -> /dev/oem_link -> /fem; docs:fyt-software/firmware-inventory.md).
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/oem        /fem              ext4   ro,noatime,nosuid,nodev,nomblk_io_submit,noauto_da_alloc    wait,check,first_stage_mount
+
+# --- [2] second stage (stock vendor fstab) ---
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/userdata   /data             f2fs   noatime,nosuid,nodev,discard,inline_xattr,inline_data       wait,check,reservedsize=128M,fsync_mode=strict
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/userdata   /data             ext4   noatime,nosuid,nodev,nomblk_io_submit,noauto_da_alloc       wait,check
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/cache      /cache            ext4   noatime,nosuid,nodev,nomblk_io_submit,noauto_da_alloc       wait,check
+/devices/platform/soc/soc:aon/5fff0000.usb/musb-hdrc.*.auto/usb*    auto              vfat   defaults                                                    voldmanaged=usbdisk:auto
+/devices/platform/soc/soc:ap-apb/71100000.sdio/mmc_host/mmc1/mmc1:*/block/mmcblk1 auto vfat defaults                                                     voldmanaged=sdcard0:auto,noemulatedsd,encryptable=footer
+/devices/platform/soc/soc:ap-apb/71300000.sdio/mmc_host/mmc3/mmc3:*/block/mmcblk3 auto vfat defaults                                                     voldmanaged=sdcard1:auto,noemulatedsd,encryptable=footer
+# prodnv = Unisoc production NV (per-unit calibration). Mounted rw; NEVER written by our packages.
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/prodnv     /mnt/vendor       ext4   noatime,nosuid,nodev,nomblk_io_submit,noauto_da_alloc       wait,check
+# Should after mount prodnv for prodnv wholly occupying /mnt/vendor (stock comment)
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/socko      /mnt/vendor/socko ext4   ro,noatime,nosuid,nodev,nomblk_io_submit,noauto_da_alloc    wait,check
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/odmko      /mnt/vendor/odmko ext4   ro,noatime,nosuid,nodev,nomblk_io_submit,noauto_da_alloc    wait,check
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/misc       /misc             emmc   defaults                                                    defaults
+
+# --- [3] raw partitions for recovery / OTA generation (not in stock fstabs) ---
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/boot       /boot             emmc   defaults                                                    defaults
+# /recovery deliberately points at a device that does NOT exist (review 2026-12-08 boot-flash F6). The
+# 17.1 OTA generator needs a /recovery entry, and it bakes this path into install-recovery.sh. If anyone
+# turns on LineageOS's "Update recovery" (persist.sys.recovery_update=true), the write then fails instead
+# of replacing FYT lsec_recovery, which is what reads the USB stick and our way back to stock.
+/dev/block/platform/soc/soc:ap-apb/71400000.sdio/by-name/recovery_keep_fyt /recovery   emmc   defaults                                                    defaults

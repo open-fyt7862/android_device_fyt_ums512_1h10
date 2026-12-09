@@ -1,0 +1,257 @@
+Subject: [PATCH] init: FYT head unit /oem link and property loading (P0)
+
+Re-implements the FYT additions to second-stage init found in the stock
+/system/bin/init of FYT platform 6315 (build 35420), recovered from its
+.gnu_debugdata symbols and disassembly:
+
+ - /dev/oem_link -> /elable (if /elable/Ver) or /fem, and /oem -> /dev/oem_link
+   in the root image (BOARD_FYT_OEM_LINK := true)
+ - ro.fyt.realplatform, ro.fyt.platform, ro.fyt.boardtype, sys.fyt.platform,
+   ro.lsec.fixedwifi, serialno, ro.lsec.debuggable, ro.sf.hwrotation,
+   ro.sf.swrotation from /sys/fytver, /sys/lsecinfo and the eMMC CID, set
+   before property_load_boot_defaults() (so they win over prop files)
+ - /oem/app/lsecfota.prop (ro.* only), /oem/app/fyt.prop, /oem/app/config.txt
+   (or /fem/app/config.txt), /oem/fota_build.prop, /oem/app/fyt_build.prop
+   merged into the boot property map after all stock files (later file wins)
+ - sys.fyt.subplatform from sysfs; ro.fyt.mcu_type=1, ro.lsec.i2s_event=1
+
+All of it is a no-op without /sys/fytver. Apply in <lineage>/system/core.
+---
+diff --git a/init/init.cpp b/init/init.cpp
+--- a/init/init.cpp
++++ b/init/init.cpp
+@@ -745,6 +745,10 @@
+ 
+     InstallSignalFdHandler(&epoll);
+ 
++    // FYT: create /dev/oem_link and set the sysfs-derived ro.fyt.* props. Must run
++    // before property_load_boot_defaults() so these ro.* values win over any
++    // build.prop/oem prop file entry, exactly like stock FYT init (fyt_setprop()).
++    FytEarlyInit();
+     property_load_boot_defaults(load_debug_prop);
+     UmountDebugRamdisk();
+     fs_mgr_vendor_overlay_mount_all();
+diff --git a/init/property_service.cpp b/init/property_service.cpp
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -892,6 +892,170 @@
+     }
+ }
+ 
++// ---------------------------------------------------------------------------
++// FYT head unit support (platform 6315, stock build 35420).
++//
++// Re-implements the FYT additions found in the stock second-stage init
++// (/system/bin/init, symbols from .gnu_debugdata): setPlatform(), fyt_serialno(),
++// lsec_setdebuggable(), fyt_setRotation() (called from fyt_setprop() before
++// property_load_boot_defaults()), lsec_setfota(), setsubPlatform() and the
++// /oem prop files loaded inside property_load_boot_defaults().
++// Everything is a no-op when /sys/fytver does not exist.
++// ---------------------------------------------------------------------------
++
++static bool FytIsFytUnit() {
++    return access("/sys/fytver", F_OK) == 0;
++}
++
++// Stock does open()+read(N)+strlen(); sysfs values are short ASCII. We trim
++// whitespace so a trailing '\n' never ends up in a property.
++// TODO(fyt): stock reads at most N bytes per file (platform/appplatform 6,
++// subplatform 4, rotation 4, boardtype 32). Live values are all shorter than
++// that (6315, 6315, 1, 0, F), so a full read + trim gives identical results.
++static bool FytReadSysfs(const char* path, std::string* out) {
++    std::string raw;
++    if (!ReadFileToString(path, &raw)) {
++        PLOG(WARNING) << "FYT: cannot read " << path;
++        return false;
++    }
++    *out = Trim(raw);
++    return true;
++}
++
++static bool FytIsRotation(int r) {
++    return r == 90 || r == 180 || r == 270;
++}
++
++// stock: android::init::setPlatform()
++static void FytSetPlatform() {
++    std::string value;
++    if (FytReadSysfs("/sys/fytver/platform", &value)) {
++        // TODO(fyt): stock writes the literal "6315" here (immediate in the
++        // binary), not the sysfs value. The two are equal on this unit.
++        property_set("sys.fyt.platform", "6315");
++        property_set("ro.fyt.realplatform", value);
++    }
++    if (FytReadSysfs("/sys/fytver/appplatform", &value)) {
++        property_set("ro.fyt.platform", value);
++    }
++    if (FytReadSysfs("/sys/fytver/boardtype", &value)) {
++        property_set("ro.fyt.boardtype", value);
++        if (value.find('W') != std::string::npos) {
++            property_set("ro.lsec.fixedwifi", "true");
++        }
++    }
++}
++
++// stock: android::init::fyt_serialno(). "serialno" = first 32 chars of the
++// eMMC CID. ro.serialno normally already exists (from ro.boot.serialno), in
++// which case this set fails exactly as it does on stock.
++static void FytSetSerialno() {
++    std::string cid;
++    if (!FytReadSysfs("/sys/bus/mmc/devices/mmc0:0001/cid", &cid) || cid.size() < 32) {
++        LOG(WARNING) << "FYT: no usable eMMC CID for serialno";
++        return;
++    }
++    cid.resize(32);
++    // TODO(fyt): check who reads "serialno" (sqlactive/activation?). The live
++    // unit has it; verify with `getprop serialno` after boot.
++    property_set("serialno", cid);
++    property_set("ro.serialno", cid);
++}
++
++// stock: android::init::lsec_setdebuggable(). Stock also forces
++// ro.debuggable=1 when /sys/lsecinfo/debuggable is 1..9. That part is
++// deliberately NOT ported (it would let firmware flip a build to debuggable).
++static void FytSetDebuggable() {
++    std::string value;
++    if (access("/sys/lsecinfo/debuggable", F_OK) != 0) return;
++    if (!FytReadSysfs("/sys/lsecinfo/debuggable", &value)) return;
++    int v = atoi(value.c_str());
++    if (v >= 1 && v <= 9) {
++        property_set("ro.lsec.debuggable", "1");
++    }
++}
++
++// stock: android::init::fyt_setRotation()
++static void FytSetRotation() {
++    std::string value;
++    if (FytReadSysfs("/sys/fytver/rotation", &value)) {
++        property_set("ro.sf.hwrotation", FytIsRotation(atoi(value.c_str())) ? value : "0");
++    }
++    if (FytReadSysfs("/sys/lsecinfo/ubootrotation", &value)) {
++        int r = atoi(value.c_str());
++        if (FytIsRotation(r)) {
++            property_set("ro.sf.swrotation", value);
++        } else if (r == 360) {
++            property_set("ro.sf.swrotation", "0");
++        }
++        // Live unit: ubootrotation=999 -> ro.sf.swrotation stays unset.
++    }
++}
++
++// stock: android::init::lsec_setfota(), only called when /elable/Ver exists.
++static void FytSetFota() {
++    if (access("/sys/lsecinfo/fota_state", F_OK) != 0) return;
++    if (!WriteStringToFile("1", "/sys/lsecinfo/fota_state")) {
++        PLOG(WARNING) << "FYT: cannot write /sys/lsecinfo/fota_state";
++    }
++}
++
++// stock (SecondStageMain): /dev/oem_link -> /elable if /elable/Ver is
++// readable, else -> /fem. /oem in the root dir is a symlink to /dev/oem_link
++// (see rootdir/Android.mk, BOARD_FYT_OEM_LINK). /fem is mounted by the stock
++// first-stage fstab (by-name/oem, first_stage_mount).
++static void FytSetupOemLink() {
++    bool elable = access("/elable/Ver", R_OK) == 0;
++    const char* target = elable ? "/elable" : "/fem";
++    if (symlink(target, "/dev/oem_link") == -1 && errno != EEXIST) {
++        PLOG(ERROR) << "FYT: symlink " << target << " -> /dev/oem_link failed";
++    } else {
++        LOG(INFO) << "FYT: /dev/oem_link -> " << target;
++    }
++    if (elable) FytSetFota();
++}
++
++void FytEarlyInit() {
++    if (!FytIsFytUnit()) return;
++    FytSetupOemLink();
++    // stock: fyt_setprop() = setPlatform, fyt_serialno, lsec_setdebuggable, fyt_setRotation
++    FytSetPlatform();
++    FytSetSerialno();
++    FytSetDebuggable();
++    FytSetRotation();
++}
++
++// stock: android::init::setsubPlatform()
++static void FytSetSubPlatform() {
++    std::string value;
++    if (FytReadSysfs("/sys/fytver/subplatform", &value)) {
++        property_set("sys.fyt.subplatform", value);
++    }
++}
++
++// stock: tail of property_load_boot_defaults() before the map is applied.
++static void FytLoadOemProperties(std::map<std::string, std::string>* properties) {
++    if (!FytIsFytUnit()) return;
++    // Order and filters exactly as stock. Missing files are only a warning.
++    load_properties_from_file("/oem/app/lsecfota.prop", "ro.*", properties);
++    load_properties_from_file("/oem/app/fyt.prop", nullptr, properties);
++    if (access("/oem/app/config.txt", F_OK) == 0) {
++        load_properties_from_file("/oem/app/config.txt", nullptr, properties);
++    } else {
++        load_properties_from_file("/fem/app/config.txt", nullptr, properties);
++    }
++    load_properties_from_file("/oem/fota_build.prop", nullptr, properties);
++    load_properties_from_file("/oem/app/fyt_build.prop", nullptr, properties);
++    // TODO(fyt): stock also loads /system/app/app2system.prop first of all
++    // (before prop.default). It does not exist on the unit, so it is not ported.
++
++    FytSetSubPlatform();
++    // Hard-coded in stock init (immediates in the binary). Set directly, before
++    // the map is applied, so a prop-file entry for the same key cannot win.
++    property_set("ro.fyt.mcu_type", "1");
++    property_set("ro.lsec.i2s_event", "1");
++}
++
+ void property_load_boot_defaults(bool load_debug_prop) {
+     // TODO(b/117892318): merge prop.default and build.prop files into one
+     // We read the properties and their values into a map, in order to always allow properties
+@@ -922,6 +1086,10 @@
+         LOG(INFO) << "Loading " << kDebugRamdiskProp;
+         load_properties_from_file(kDebugRamdiskProp, nullptr, &properties);
+     }
++
++    // FYT: the /oem prop files go into the same map, after every stock file, so
++    // their values override build.prop/vendor values (later file wins), as on stock.
++    FytLoadOemProperties(&properties);
+ 
+     for (const auto& [name, value] : properties) {
+         std::string error;
+diff --git a/init/property_service.h b/init/property_service.h
+--- a/init/property_service.h
++++ b/init/property_service.h
+@@ -36,6 +36,11 @@
+ void property_load_boot_defaults(bool load_debug_prop);
+ void StartPropertyService(int* epoll_socket);
+ 
++// FYT head units (Unisoc UIS7862 / FYT platform 6315): re-creates what FYT's
++// patched second-stage init did before property_load_boot_defaults(). No-op on
++// devices without /sys/fytver.
++void FytEarlyInit();
++
+ }  // namespace init
+ }  // namespace android
+ 
+diff --git a/rootdir/Android.mk b/rootdir/Android.mk
+--- a/rootdir/Android.mk
++++ b/rootdir/Android.mk
+@@ -97,7 +97,7 @@
+ #
+ # create some directories (some are mount points) and symlinks
+ LOCAL_POST_INSTALL_CMD := mkdir -p $(addprefix $(TARGET_ROOT_OUT)/, \
+-    sbin dev proc sys system data odm oem acct config storage mnt apex debug_ramdisk $(BOARD_ROOT_EXTRA_FOLDERS)); \
++    sbin dev proc sys system data odm $(if $(filter true,$(BOARD_FYT_OEM_LINK)),,oem) acct config storage mnt apex debug_ramdisk $(BOARD_ROOT_EXTRA_FOLDERS)); \
+     ln -sf /system/bin $(TARGET_ROOT_OUT)/bin; \
+     ln -sf /system/etc $(TARGET_ROOT_OUT)/etc; \
+     ln -sf /data/user_de/0/com.android.shell/files/bugreports $(TARGET_ROOT_OUT)/bugreports; \
+@@ -143,6 +143,11 @@
+   LOCAL_POST_INSTALL_CMD += ; mkdir -p $(TARGET_ROOT_OUT)/cache
+ else
+   LOCAL_POST_INSTALL_CMD += ; ln -sf /data/cache $(TARGET_ROOT_OUT)/cache
++endif
++# FYT head units: /oem is a symlink to /dev/oem_link, which FYT init points at
++# /fem (oem partition, mounted by the first-stage fstab) or /elable.
++ifeq ($(BOARD_FYT_OEM_LINK),true)
++  LOCAL_POST_INSTALL_CMD += ; ln -sf /dev/oem_link $(TARGET_ROOT_OUT)/oem
+ endif
+ ifdef BOARD_ROOT_EXTRA_SYMLINKS
+ # BOARD_ROOT_EXTRA_SYMLINKS is a list of <target>:<link_name>.

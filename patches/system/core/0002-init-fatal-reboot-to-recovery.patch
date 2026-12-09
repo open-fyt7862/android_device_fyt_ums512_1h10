@@ -1,0 +1,28 @@
+Subject: [PATCH] init: reboot to recovery, not bootloader, after a fatal init error (P0c)
+
+AOSP Q init reboots to "bootloader" when it hits a fatal error (InitFatalReboot,
+e.g. a SELinux policy that fails to compile or a crashing first-stage mount).
+On the FYT 6315 U-Boot that target means fastboot mode, which never reads the
+USB stick, so the stock recovery and its restore stick can't be reached.
+
+The normal override is androidboot.init_fatal_reboot_target=recovery on the
+kernel command line, but U-Boot on this unit ignores the boot image header
+cmdline and uses the DTB /chosen/bootargs, which we keep byte-identical to
+stock. So change the default instead. A cmdline value still wins.
+
+---
+diff --git a/init/reboot_utils.cpp b/init/reboot_utils.cpp
+--- a/init/reboot_utils.cpp
++++ b/init/reboot_utils.cpp
+@@ -33,7 +33,10 @@
+ namespace android {
+ namespace init {
+ 
+-static std::string init_fatal_reboot_target = "bootloader";
++// FYT head unit: "bootloader" is fastboot mode on this U-Boot and never reads the
++// USB stick. Recovery does, so a fatal init error lands where a restore stick works.
++// androidboot.init_fatal_reboot_target= on the cmdline still overrides this.
++static std::string init_fatal_reboot_target = "recovery";
+ 
+ void SetFatalRebootTarget() {
+     std::string cmdline;

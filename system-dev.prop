@@ -1,0 +1,6 @@
+# Developer access, added to /system/build.prop only when FYT_DEV_ACCESS := true (BoardConfig.mk).
+# ADB starts enabled over USB and over Wi-Fi on port 5555. ro.adb.secure=1 stays (userdebug), so only
+# keys in /adb_keys (prebuilt/adb_keys) or keys accepted on the screen can connect. Anything on the same
+# Wi-Fi network can reach the port, so don't use this on a shared network.
+persist.sys.usb.config=adb
+service.adb.tcp.port=5555

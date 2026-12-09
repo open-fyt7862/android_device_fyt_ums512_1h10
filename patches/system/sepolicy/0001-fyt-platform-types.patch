@@ -1,0 +1,186 @@
+Subject: [PATCH] sepolicy: FYT/Unisoc platform types for the kept stock vendor policy (P0b)
+
+Adds system/sepolicy/fyt/{public,private}. The directories are NOT wired into
+system/sepolicy/Android.mk on purpose: the device BoardConfig.mk adds them with
+
+  BOARD_PLAT_PUBLIC_SEPOLICY_DIR  += system/sepolicy/fyt/public
+  BOARD_PLAT_PRIVATE_SEPOLICY_DIR += system/sepolicy/fyt/private
+
+which Android.mk filters out of BASE_PLAT_*_POLICY, so sepolicy_freeze_test
+(public == prebuilts/api/29.0/public) and the 26/27/28 compat tests stay green
+while the types still land in plat_sepolicy.cil and mapping/29.0.cil.
+Apply in <lineage>/system/sepolicy.
+---
+diff --git a/fyt/private/file_contexts b/fyt/private/file_contexts
+new file mode 100644
+--- /dev/null
++++ b/fyt/private/file_contexts
+@@ -0,0 +1,9 @@
++# FYT binaries carried as prebuilts in /system (stock plat_file_contexts)
++/system/bin/sqlwarn          u:object_r:sqlwarn_exec:s0
++/system/bin/sqlactive        u:object_r:sqlactive_exec:s0
++/system/bin/sqlfmserver      u:object_r:sqlfmserver_exec:s0
++/system/bin/nativecamera     u:object_r:nativecamera_exec:s0
++
++# FYT devices (stock plat_file_contexts:78, 314)
++/dev/sqlradio                u:object_r:lsec_device:s0
++/dev/i2c-[0-9]+              u:object_r:i2c_device:s0
+diff --git a/fyt/private/fyt.te b/fyt/private/fyt.te
+new file mode 100644
+--- /dev/null
++++ b/fyt/private/fyt.te
+@@ -0,0 +1,20 @@
++# FYT platform rules (private).
++#
++# Stock FYT shipped almost no allow rules for these types (only declarations,
++# init transitions and dontaudits): the unit boots with androidboot.selinux=permissive
++# from its DTB. We add only what makes the domains usable and keeps labels valid.
++# TODO(fyt): if the build is ever run enforcing, collect the denials listed in
++# docs:fyt-software/car-stack-runtime.md and add them here (or in the device policy).
++
++# Daemons started by the kept vendor init.syu.rc from /system/bin.
++init_daemon_domain(sqlwarn)
++init_daemon_domain(sqlactive)
++init_daemon_domain(sqlfmserver)
++init_daemon_domain(nativecamera)
++
++# "syu" binder (com.syu.ipc.IRemoteToolkit) is registered by system_server.
++add_service(system_server, syu_service)
++
++# sqlfmserver registers "sqlfmserver"/"sqlfmservice".
++# TODO(fyt): sqlfmserver also needs binder_use()/binder_call(); permissive for now.
++add_service(sqlfmserver, lsec_service)
+diff --git a/fyt/private/property_contexts b/fyt/private/property_contexts
+new file mode 100644
+--- /dev/null
++++ b/fyt/private/property_contexts
+@@ -0,0 +1,3 @@
++# FYT props (stock plat_property_contexts:224-225)
++persist.fyt.                 u:object_r:lsec_prop:s0
++persist.lsec.                u:object_r:lsec_prop:s0
+diff --git a/fyt/private/service_contexts b/fyt/private/service_contexts
+new file mode 100644
+--- /dev/null
++++ b/fyt/private/service_contexts
+@@ -0,0 +1,4 @@
++# FYT binder services (stock plat_service_contexts:250-252)
++syu                          u:object_r:syu_service:s0
++sqlfmserver                  u:object_r:lsec_service:s0
++sqlfmservice                 u:object_r:lsec_service:s0
+diff --git a/fyt/public/fyt.te b/fyt/public/fyt.te
+new file mode 100644
+--- /dev/null
++++ b/fyt/public/fyt.te
+@@ -0,0 +1,39 @@
++# FYT (lsec/syu/sql) platform types.
++#
++# Copied from the stock FYT 6315 platform policy (system/etc/selinux/plat_sepolicy.cil,
++# stock build 35420): same names, same attribute sets. The kept stock vendor policy
++# (vendor_sepolicy.cil + vendor plat_pub_versioned.cil) references every one of them
++# as <type>_29_0; without them those attributes map to nothing, vendor rules on them
++# are silently dropped, and labels such as u:r:sqlwarn:s0 or u:object_r:sysfs_lsec:s0
++# used by vendor init.syu.rc / vendor_file_contexts are invalid.
++
++# plat_file_contexts:78 /dev/i2c-[0-9]+ (MFi chip on i2c-3, com.syu.ms); dropped from AOSP public in Q, re-added by FYT/Unisoc
++type i2c_device, dev_type;
++# declared in stock plat; no context entry found (TODO: which block node?)
++type lsec_block_device, dev_type;
++# plat_file_contexts:314 /dev/sqlradio
++type lsec_device, dev_type;
++# plat_property_contexts:224-225 persist.fyt., persist.lsec.
++type lsec_prop, property_type;
++# plat_service_contexts:251-252 "sqlfmserver","sqlfmservice"
++type lsec_service, service_manager_type;
++# fast reverse camera (init.syu.rc)
++type nativecamera, coredomain, domain;
++# plat_file_contexts:368 /system/bin/nativecamera
++type nativecamera_exec, exec_type, file_type, system_file_type;
++# activation daemon (init.syu.rc)
++type sqlactive, coredomain, domain, netdomain;
++# plat_file_contexts:417 /system/bin/sqlactive
++type sqlactive_exec, exec_type, file_type, system_file_type;
++# radio service daemon (init.syu.rc)
++type sqlfmserver, coredomain, domain, mlstrustedsubject;
++# plat_file_contexts:449 /system/bin/sqlfmserver
++type sqlfmserver_exec, exec_type, file_type, system_file_type;
++# vendor init.syu.rc seclabel u:r:sqlwarn:s0
++type sqlwarn, coredomain, domain, mlstrustedsubject;
++# plat_file_contexts:386 /system/bin/sqlwarn
++type sqlwarn_exec, exec_type, file_type, system_file_type;
++# vendor_file_contexts:126,170,172 /sys/fytver, /sys/icn6202, /sys/lsecinfo
++type sysfs_lsec, fs_type, sysfs_type;
++# plat_service_contexts:250 "syu"; registered by system_server (RemoteToolkitBsp)
++type syu_service, app_api_service, service_manager_type, system_server_service;
+diff --git a/fyt/public/unisoc.te b/fyt/public/unisoc.te
+new file mode 100644
+--- /dev/null
++++ b/fyt/public/unisoc.te
+@@ -0,0 +1,68 @@
++# Unisoc (sprd) platform types that the kept stock vendor policy references as
++# <type>_29_0 but AOSP 10 does not define.
++#
++# Declared only (no rules), with the attribute sets of the stock Unisoc platform policy,
++# so the vendor policy keeps its meaning. LineageOS does not ship the matching
++# /system daemons, so nothing runs in these domains unless we carry the binary.
++
++type addon_service, service_manager_type, system_server_service;
++type apr_data_file, core_data_file_type, data_file_type, file_type;
++type aprd, coredomain, domain, mlstrustedsubject;
++type aprd_exec, exec_type, file_type, system_file_type;
++type cmd_services, coredomain, domain, mlstrustedsubject;
++type cmd_services_exec, exec_type, file_type, system_file_type;
++type cndaemon_socket, file_type, mlstrustedobject;
++type connectionEx_service, service_manager_type, system_server_service;
++type dataLogDaemon, coredomain, domain;
++type dataLogDaemon_exec, exec_type, file_type, system_file_type;
++type dsd_socket, file_type, mlstrustedobject;
++type embmsd, coredomain, domain, mlstrustedsubject;
++type embmsd_exec, exec_type, file_type, system_file_type;
++type ext_data, coredomain, domain, mlstrustedsubject;
++type ext_data_exec, exec_type, file_type, system_file_type;
++type fsmgr, coredomain, domain;
++type fsmgr_exec, exec_type, file_type, system_file_type;
++type hprof_file, core_data_file_type, data_file_type, file_type;
++type ims_bridged, coredomain, domain;
++type ims_bridged_exec, exec_type, file_type, system_file_type;
++type led_service, service_manager_type, system_server_service;
++type log_service, coredomain, domain, mlstrustedsubject;
++type log_service_exec, exec_type, file_type, system_file_type;
++type minidumpd, coredomain, domain;
++type minidumpd_exec, exec_type, file_type, system_file_type;
++type modemlog_connmgr_service, coredomain, domain, mlstrustedsubject;
++type modemlog_connmgr_service_exec, exec_type, file_type, system_file_type;
++type net_eth0_prop, property_type;
++type net_share_prop, property_type;
++type netbox, coredomain, domain;
++type netbox_exec, exec_type, file_type, system_file_type;
++type networkadapter_service, app_api_service, service_manager_type, system_server_service;
++type performance_fw_service, app_api_service, ephemeral_app_api_service, service_manager_type, system_server_service;
++type performancemanager, coredomain, domain, mlstrustedsubject;
++type performancemanager_exec, exec_type, file_type, system_file_type;
++type performancemanager_service, service_manager_type;
++type power_ex_service, service_manager_type, system_server_service;
++type powerguru_service, service_manager_type, system_server_service;
++type proc_minidump_gesture, fs_type, proc_type;
++type qemu_cmdline, property_type;
++type qemu_prop, property_type;
++type radio_noril_prop, property_type;
++type security_service, app_api_service, service_manager_type, system_server_service;
++type slogmodem, coredomain, domain, mlstrustedsubject;
++type slogmodem_exec, exec_type, file_type, system_file_type;
++type sprd_networkcontrol, coredomain, domain;
++type sprd_networkcontrol_exec, exec_type, file_type, system_file_type;
++type srmi_proxyd, coredomain, domain;
++type srmi_proxyd_exec, exec_type, file_type, system_file_type;
++type srmi_service, service_manager_type;
++type ssense_service, service_manager_type, system_server_service;
++type unisoc_ai_service, service_manager_type;
++type usbethernet_service, app_api_service, service_manager_type, system_server_service;
++type vce_service, service_manager_type;
++type ylog, coredomain, domain, mlstrustedsubject;
++type ylog_exec, exec_type, file_type, system_file_type;
++type ylog_file, core_data_file_type, data_file_type, file_type;
++type ylog_prop, property_type;
++type zebu, coredomain, domain, mlstrustedsubject;
++type zebu_exec, exec_type, file_type, system_file_type;
++type zebu_file, core_data_file_type, data_file_type, file_type;

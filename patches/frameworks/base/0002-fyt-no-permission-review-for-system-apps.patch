@@ -1,0 +1,26 @@
+Subject: [PATCH] permissions: no legacy permission review for system apps (P0d)
+
+FYT's /oem car apps target SDK 17-19 and are scanned as system apps. Android 10 asks
+for a one-time permission review before such an app may start or be bound, which stock FYT
+never showed. On the first LineageOS boot (2026-12-09) this blocked com.syu.ms, looped the
+review screen with FYT's launcher, kept sys.boot_completed unset and let bootwatcher
+reboot the unit. isPermissionsReviewRequired() is the single gate for activities, services,
+providers and broadcasts.
+Apply in <lineage>/frameworks/base.
+---
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
+@@ -2108,6 +2108,12 @@
+ 
+         // Legacy apps have the permission and get user consent on launch.
+         if (pkg.mExtras == null) {
++            return false;
++        }
++        // FYT head unit: the preinstalled /oem car apps (com.syu.ms targets SDK 17) are system apps
++        // and never got a review screen on stock. Without this, Android 10 blocks every bind to
++        // com.syu.ms ("requires a permissions review") and the car stack never starts.
++        if (pkg.isSystem()) {
+             return false;
+         }
+         final PackageSetting ps = (PackageSetting) pkg.mExtras;

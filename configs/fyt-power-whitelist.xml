@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Hard-wired head unit: the battery service reports mPlugType=0, so Doze and app standby treat the
+     unit as unplugged. Keep the car apps and the launcher out of both, as stock FYT does.
+-->
+<config>
+    <allow-in-power-save package="com.syu.ms"/>
+    <allow-in-power-save package="com.syu.carlink"/>
+    <allow-in-power-save package="com.syu.canbus"/>
+    <allow-in-power-save package="com.syu.steer"/>
+    <allow-in-power-save package="com.syu.bt"/>
+    <allow-in-power-save package="com.syu.radio"/>
+    <allow-in-power-save package="com.syu.carradio"/>
+    <allow-in-power-save package="com.syu.settings"/>
+    <allow-in-power-save package="org.librehu.launcher"/>
+    <allow-unthrottled-location package="com.syu.ms"/>
+</config>

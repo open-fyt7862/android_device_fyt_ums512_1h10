@@ -1,0 +1,38 @@
+# FYT /oem apps turned off at first boot (build 3+). These are the maintainer's defaults; edit the list for your own build.
+# /oem is never written; rootdir/bin/fyt_firstboot.sh runs `pm disable-user --user 0 <pkg>` on each,
+# which is reversible:  adb shell pm enable <pkg>
+# One package per line. Lines starting with # are ignored. Installed as /system/etc/fyt/apps-disabled.txt.
+
+# FYT's launcher, replaced by the LibreHU launcher (org.librehu.launcher). Only disabled when the
+# LibreHU launcher is installed (fyt_firstboot.sh checks).
+com.android.launcher4
+
+# Not wanted
+com.syu.widget
+com.syu.onekeynavi
+com.syu.guide
+com.android.calculator2
+com.fyt.screenbutton
+
+# Downloads CAN-protocol updates over HTTP (/oem/app/ProtocolUpdate)
+com.syu.protocolupdate
+
+# Background services (docs:fyt-software/core-services.md, default off):
+# - com.syu.ps: Bluetooth glue for Android-stack BT units; this unit uses blink (bluetooth_type=1).
+com.syu.ps
+# - com.syu.ss: sends raw GPS lat/long over plain HTTP to weather.carsql.com:8215 about every 60 s;
+#   expected side effects: slightly slower radio cold start, "keep-alive bind failed" log noise.
+com.syu.ss
+# - com.syu.carui: factory car screens for ~60 other cars; the Camry ID 589844 isn't in its tables and
+#   com.syu.ms had already disabled it on stock. Three FYT Settings sidebar buttons open it and may crash
+#   FYT Settings if tapped.
+com.syu.carui
+
+# NOT disabled on purpose:
+# - com.android.launcher3 (/oem/app/Launcher3): shadows LineageOS's Trebuchet and is the recents
+#   provider; disabling it breaks the Recents button (build-3 plan review B5).
+# - Kept by choice: com.syu.ms, com.syu.canbus, com.syu.settings, com.syu.steer, com.syu.carlink,
+#   com.syu.radio, com.syu.carradio, com.syu.bt, com.syu.calibration, android.rockchip.update.service,
+#   com.syu.us (reverse camera screen, parking radar, standby screens: needed; docs:fyt-software/core-services.md),
+#   com.syu.cs, com.syu.eq, com.syu.av, com.syu.music, com.syu.video, com.syu.gallery,
+#   com.syu.filemanager, com.syu.frontvideo, com.syu.rightcamera, com.syu.carmark

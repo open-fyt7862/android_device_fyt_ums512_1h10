@@ -1,0 +1,7 @@
+# Opt-in personal files; never committed.
+# ADB public key(s) baked into userdebug builds (device.mk PRODUCT_ADB_KEYS).
+adb_keys
+# Home Wi-Fi seed (holds the network password).
+wifi/
+# LibreHU launcher APK (AGPL, fetched by fetch-librehu.sh with a pinned hash).
+librehu/

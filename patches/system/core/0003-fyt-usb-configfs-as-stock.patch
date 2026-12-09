@@ -1,0 +1,59 @@
+diff --git a/rootdir/init.usb.configfs.rc b/rootdir/init.usb.configfs.rc
+index 3a33c94..d36fa69 100644
+--- a/rootdir/init.usb.configfs.rc
++++ b/rootdir/init.usb.configfs.rc
+@@ -19,9 +19,11 @@ on property:sys.usb.config=adb && property:sys.usb.configfs=1
+ 
+ on property:sys.usb.ffs.ready=1 && property:sys.usb.config=adb && property:sys.usb.configfs=1
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+-    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+-    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+-    setprop sys.usb.state ${sys.usb.config}
++    # FYT: as stock, adb never binds the gadget (the port is a USB host; CarPlay binds its own
++    # iap2+ncm gadget from vendor lsec.carplay.rc).
++    #symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
++    #write /config/usb_gadget/g1/UDC ${sys.usb.controller}
++    #setprop sys.usb.state ${sys.usb.config}
+ 
+ on property:sys.usb.config=mtp && property:sys.usb.configfs=1
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "mtp"
+@@ -66,10 +68,12 @@ on property:sys.usb.config=accessory,adb && property:sys.usb.configfs=1
+ 
+ on property:sys.usb.ffs.ready=1 && property:sys.usb.config=accessory,adb && property:sys.usb.configfs=1
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "accessory_adb"
+-    symlink /config/usb_gadget/g1/functions/accessory.gs2 /config/usb_gadget/g1/configs/b.1/f1
+-    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
+-    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+-    setprop sys.usb.state ${sys.usb.config}
++    # FYT: as stock, adb never binds the gadget (the port is a USB host; CarPlay binds its own
++    # iap2+ncm gadget from vendor lsec.carplay.rc).
++    #symlink /config/usb_gadget/g1/functions/accessory.gs2 /config/usb_gadget/g1/configs/b.1/f1
++    #symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
++    #write /config/usb_gadget/g1/UDC ${sys.usb.controller}
++    #setprop sys.usb.state ${sys.usb.config}
+ 
+ on property:sys.usb.config=audio_source && property:sys.usb.configfs=1
+     write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "audiosource"
+@@ -138,3 +142,22 @@ on property:sys.usb.ffs.ready=1 && property:sys.usb.config=rndis,adb && property
+     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
+     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+     setprop sys.usb.state ${sys.usb.config}
++
++# FYT: NCM gadget configs, as stock.
++on property:sys.usb.config=ncm && property:sys.usb.configfs=1
++    mkdir /config/usb_gadget/g1/functions/ncm.gs0
++    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "ncm"
++    symlink /config/usb_gadget/g1/functions/ncm.gs0 /config/usb_gadget/g1/configs/b.1/f1
++    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
++    setprop sys.usb.state ${sys.usb.config}
++
++on property:sys.usb.config=ncm,adb && property:sys.usb.configfs=1
++    start adbd
++
++on property:sys.usb.ffs.ready=1 && property:sys.usb.config=ncm,adb && property:sys.usb.configfs=1
++    mkdir /config/usb_gadget/g1/functions/ncm.gs0
++    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "ncm_adb"
++    symlink /config/usb_gadget/g1/functions/ncm.gs0 /config/usb_gadget/g1/configs/b.1/f1
++    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
++    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
++    setprop sys.usb.state ${sys.usb.config}
