@@ -69,8 +69,16 @@ build guides for the host setup.
 
    See [`patches/README.md`](patches/README.md) for what each patch does.
 
-4. **Optional build settings:** copy the variables you want to change from [`fyt-config.mk`](fyt-config.mk) into
-   `device/fyt/ums512_1h10/fyt-config.local.mk` (git-ignored).
+4. **Optional build settings:** put the variables you want to change into
+   `device/fyt/ums512_1h10/fyt-config.local.mk` (git-ignored). Defaults are in [`fyt-config.mk`](fyt-config.mk):
+
+   | Variable | Default | What it does |
+   |---|---|---|
+   | `FYT_LAUNCHER` | `launcher3` | home app: FYT's plain Launcher3 (install any launcher you like and pick it as home), or `librehu` for the [LibreHU launcher](https://github.com/LibreHU/LibreHU-Launcher-App) (run `prebuilt/fetch-librehu.sh` first). FYT's car launcher is turned off either way |
+   | `FYT_REMOVE_LINEAGE_APPS` | `AudioFX Camera2` | LineageOS apps left out of the image (module names). The reverse camera is FYT's own and isn't affected |
+   | `FYT_DISABLED_APPS_FILE` | [`fyt-apps-disabled.txt`](fyt-apps-disabled.txt) | FYT apps turned off at first boot (gallery, music, navi shortcut, GPS-uploading weather service, ...). Reversible with `adb shell pm enable <pkg>` |
+   | `FYT_RENAME_FYT_SETTINGS` | `true` | FYT's settings app shows as "FYT Settings" next to LineageOS's "Settings" |
+   | `FYT_DEV_ACCESS` | `false` | ADB at boot and Wi-Fi ADB on port 5555, for development only |
 
 5. **Build:**
 

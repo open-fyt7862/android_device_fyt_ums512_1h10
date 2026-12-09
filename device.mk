@@ -55,8 +55,7 @@ PRODUCT_COPY_FILES += \
 # -----------------------------------------------------------------------------
 # First-boot setup: FYT apps to turn off, LibreHU launcher as HOME, battery icon hidden.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/rootdir/bin/fyt_firstboot.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/fyt_firstboot.sh \
-    $(LOCAL_PATH)/fyt-apps-disabled.txt:$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/apps-disabled.txt
+    $(LOCAL_PATH)/rootdir/bin/fyt_firstboot.sh:$(TARGET_COPY_OUT_SYSTEM)/bin/fyt_firstboot.sh
 
 # Build 5: wired CarPlay needs IPv6 policy rules for usb0.
 PRODUCT_COPY_FILES += \
@@ -78,13 +77,37 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/fyt-power-whitelist.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/sysconfig/fyt-power-whitelist.xml
 
-# LibreHU launcher ('main' edition) as the home app. The APK is fetched by prebuilt/fetch-librehu.sh
-# (pinned sha256 and certificate, git-ignored); its privileged permissions are allowlisted.
-ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/librehu/LibreHU-Launcher.apk),)
+# -----------------------------------------------------------------------------
+# App selection (fyt-config.mk)
+# -----------------------------------------------------------------------------
+# Home app. FYT_LAUNCHER=librehu: the LibreHU launcher ('main' edition), fetched by prebuilt/fetch-librehu.sh
+# (pinned sha256 and certificate, git-ignored), privileged permissions allowlisted.
+ifeq ($(FYT_LAUNCHER),librehu)
+ifeq ($(wildcard $(LOCAL_PATH)/prebuilt/librehu/LibreHU-Launcher.apk),)
+$(error FYT_LAUNCHER=librehu but prebuilt/librehu/LibreHU-Launcher.apk is missing: run prebuilt/fetch-librehu.sh)
+endif
 PRODUCT_PACKAGES += \
     LibreHULauncher
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/privapp-permissions-librehu.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-librehu.xml
+else ifneq ($(FYT_LAUNCHER),launcher3)
+$(error FYT_LAUNCHER must be launcher3 or librehu, not '$(FYT_LAUNCHER)')
+endif
+
+# LineageOS apps left out: an empty module that overrides them (Android.mk, FytRemovedApps).
+ifneq ($(strip $(FYT_REMOVE_LINEAGE_APPS)),)
+PRODUCT_PACKAGES += \
+    FytRemovedApps
+endif
+
+# FYT apps turned off at first boot (rootdir/bin/fyt_firstboot.sh reads this list).
+PRODUCT_COPY_FILES += \
+    $(FYT_DISABLED_APPS_FILE):$(TARGET_COPY_OUT_SYSTEM)/etc/fyt/apps-disabled.txt
+
+# "FYT Settings" label for com.syu.settings (overlay/fyt-settings-label/).
+ifeq ($(FYT_RENAME_FYT_SETTINGS),true)
+PRODUCT_PACKAGES += \
+    FytSettingsLabelOverlay
 endif
 
 # -----------------------------------------------------------------------------

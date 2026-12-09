@@ -3,8 +3,8 @@
 # which is reversible:  adb shell pm enable <pkg>
 # One package per line. Lines starting with # are ignored. Installed as /system/etc/fyt/apps-disabled.txt.
 
-# FYT's launcher, replaced by the LibreHU launcher (org.librehu.launcher). Only disabled when the
-# LibreHU launcher is installed (fyt_firstboot.sh checks).
+# FYT's car launcher. Replaced by FYT's plain Launcher3 or the LibreHU launcher (FYT_LAUNCHER); the
+# first-boot script makes the chosen one the home app before turning this off.
 com.android.launcher4
 
 # Not wanted
@@ -13,6 +13,9 @@ com.syu.onekeynavi
 com.syu.guide
 com.android.calculator2
 com.fyt.screenbutton
+# FYT's gallery and music player (use any Android app instead)
+com.syu.gallery
+com.syu.music
 
 # Downloads CAN-protocol updates over HTTP (/oem/app/ProtocolUpdate)
 com.syu.protocolupdate
@@ -30,9 +33,9 @@ com.syu.carui
 
 # NOT disabled on purpose:
 # - com.android.launcher3 (/oem/app/Launcher3): shadows LineageOS's Trebuchet and is the recents
-#   provider; disabling it breaks the Recents button (build-3 plan review B5).
+#   provider; disabling it breaks the Recents button.
 # - Kept by choice: com.syu.ms, com.syu.canbus, com.syu.settings, com.syu.steer, com.syu.carlink,
 #   com.syu.radio, com.syu.carradio, com.syu.bt, com.syu.calibration, android.rockchip.update.service,
 #   com.syu.us (reverse camera screen, parking radar, standby screens: needed; docs:fyt-software/core-services.md),
-#   com.syu.cs, com.syu.eq, com.syu.av, com.syu.music, com.syu.video, com.syu.gallery,
+#   com.syu.cs, com.syu.eq, com.syu.av, com.syu.video,
 #   com.syu.filemanager, com.syu.frontvideo, com.syu.rightcamera, com.syu.carmark

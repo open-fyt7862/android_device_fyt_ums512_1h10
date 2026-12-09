@@ -1,14 +1,18 @@
 #!/system/bin/sh
-# One-time setup after a /data wipe (build 3+). Started by init.fyt.rc as a oneshot service on
-# sys.boot_completed=1. Runs again on every boot until it has finished once (persist.fyt.firstboot_done).
-#  1. Turn off the FYT apps listed in /system/etc/fyt/apps-disabled.txt (reversible: pm enable <pkg>).
-#     FYT's launcher4 only when the LibreHU launcher is installed, so the unit always keeps a home app.
-#  2. Make the LibreHU launcher the HOME role holder (with launcher4 still enabled both sit at
-#     priority 0 and Android would show a chooser: build-3 plan review B5).
-#  3. Hide the battery icon (hard-wired unit).
-#  4. Screen margin for the bezel (16 px left and right).
+# Setup after boot. Started by init.fyt.rc as a oneshot service on sys.boot_completed=1.
+#
+# Every boot (cheap, idempotent):
+#  0. Doze off. FYT's prebuilt vendor overlay sets config_dozeComponent to SystemUI's DozeService, so a
+#     goToSleep from com.syu.ms at ACC off became "Dozing" instead of asleep, the SoC never suspended and
+#     the MCU cut power. Our device overlay can't win over the vendor overlay, so turn the doze service off.
+#
+# Once after a /data wipe (persist.fyt.firstboot_done):
+#  1. Make the chosen launcher the home app: org.librehu.launcher if installed, else FYT's
+#     com.android.launcher3. Then turn off the FYT apps in /system/etc/fyt/apps-disabled.txt
+#     (reversible: pm enable <pkg>), including FYT's car launcher com.android.launcher4.
+#  2. Hide the battery icon (hard-wired unit).
+#  3. Screen margin for the bezel (16 px left and right).
 LOG="log -t fyt_firstboot"
-[ "$(getprop persist.fyt.firstboot_done)" = "1" ] && exit 0
 
 # pm needs the package manager service; it is up by boot_completed, but be patient once.
 i=0
@@ -17,14 +21,30 @@ while ! pm path android >/dev/null 2>&1; do
     sleep 2
 done
 
-have_librehu=0
-pm path org.librehu.launcher >/dev/null 2>&1 && have_librehu=1
+# 0. Doze off (every boot).
+pm disable com.android.systemui/.doze.DozeService >/dev/null 2>&1
+settings put secure doze_enabled 0 >/dev/null 2>&1
+settings put secure doze_always_on 0 >/dev/null 2>&1
+
+[ "$(getprop persist.fyt.firstboot_done)" = "1" ] && exit 0
+
+# 1. Home app, then the FYT apps to turn off.
+home=com.android.launcher3
+pm path org.librehu.launcher >/dev/null 2>&1 && home=org.librehu.launcher
+home_ok=0
+if pm path "$home" >/dev/null 2>&1 && cmd role add-role-holder android.app.role.HOME "$home" 0 >/dev/null 2>&1; then
+    home_ok=1
+    $LOG "HOME role -> $home"
+else
+    $LOG "could not make $home the home app"
+fi
 
 LIST=/system/etc/fyt/apps-disabled.txt
 if [ -f "$LIST" ]; then
     grep -v -E '^[[:space:]]*(#|$)' "$LIST" | while read -r pkg; do
-        if [ "$pkg" = "com.android.launcher4" ] && [ "$have_librehu" != "1" ]; then
-            $LOG "keeping $pkg: LibreHU launcher not installed"
+        # never leave the unit without a home app
+        if [ "$pkg" = "com.android.launcher4" ] && [ "$home_ok" != "1" ]; then
+            $LOG "keeping $pkg: no other home app set"
             continue
         fi
         if pm path "$pkg" >/dev/null 2>&1; then
@@ -33,14 +53,10 @@ if [ -f "$LIST" ]; then
     done
 fi
 
-if [ "$have_librehu" = "1" ]; then
-    cmd role add-role-holder android.app.role.HOME org.librehu.launcher 0 >/dev/null 2>&1 \
-        && $LOG "HOME role -> org.librehu.launcher" || $LOG "could not set the HOME role"
-fi
-
+# 2. No battery.
 settings put secure icon_blacklist battery >/dev/null 2>&1 && $LOG "battery icon hidden"
 
-# 4. The panel's bezel covers a few pixels left and right: 16 px each side fits exactly (tested on the
+# 3. The panel's bezel covers a few pixels left and right: 16 px each side fits exactly (tested on the
 #    unit 2026-12-09). Stored by WindowManager in /data/system/display_settings.xml, so it stays.
 wm overscan 16,0,16,0 >/dev/null 2>&1 && $LOG "overscan 16,0,16,0"
 

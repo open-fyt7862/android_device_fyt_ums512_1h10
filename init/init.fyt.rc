@@ -31,8 +31,8 @@
 on post-fs-data
     exec - root root -- /system/bin/sh /system/bin/fyt_wifi_seed.sh
 
-# One-time setup after a wipe: turn off the unwanted FYT apps, make the LibreHU launcher the home app,
-# hide the battery icon (rootdir/bin/fyt_firstboot.sh). A service, not exec, so init isn't blocked.
+# Setup after boot (rootdir/bin/fyt_firstboot.sh): doze off on every boot; once after a wipe, the home app,
+# the FYT apps to turn off, battery icon, screen margin. A service, not exec, so init isn't blocked.
 service fyt_firstboot /system/bin/sh /system/bin/fyt_firstboot.sh
     class main
     user root
@@ -40,7 +40,7 @@ service fyt_firstboot /system/bin/sh /system/bin/fyt_firstboot.sh
     oneshot
     disabled
 
-# The script exits at once when persist.fyt.firstboot_done=1, so starting it on every boot is cheap.
+# After the first run only the cheap doze step runs (persist.fyt.firstboot_done=1).
 on property:sys.boot_completed=1
     start fyt_firstboot
 

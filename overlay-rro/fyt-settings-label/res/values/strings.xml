@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     FYT's settings app (com.syu.settings) uses @string/app_name as its label; stock English is "Settings".
+-->
+<resources>
+    <string name="app_name">FYT Settings</string>
+</resources>

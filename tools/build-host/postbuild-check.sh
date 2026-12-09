@@ -135,6 +135,14 @@ if [ -n "$UC" ]; then
 else
   fail "init.usb.configfs.rc not found in the image"
 fi
+# App selection (fyt-config.mk): removed LineageOS apps, FYT Settings label overlay, disabled-apps list.
+for app in AudioFX Camera2 TrebuchetQuickStep; do
+  ls -d "$P"/system/app/$app "$P"/system/priv-app/$app "$P"/product/app/$app "$P"/product/priv-app/$app 2>/dev/null | grep -q . \
+    && info "$app is in the image (not listed in FYT_REMOVE_LINEAGE_APPS?)" || pass "$app not in the image"
+done
+ls "$P"/product/overlay/FytSettingsLabelOverlay*/*.apk "$P"/product/overlay/FytSettingsLabelOverlay.apk 2>/dev/null | grep -q . \
+  && pass "FYT Settings label overlay installed" || info "FYT Settings label overlay not installed (FYT_RENAME_FYT_SETTINGS=false?)"
+grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled.txt" && info "apps-disabled.txt turns off com.syu.gallery" || true
 # Build 5: wired CarPlay usb0 policy rules.
 [ -f "$P/system/bin/fyt_usb0_route.sh" ] && pass "fyt_usb0_route.sh installed" || fail "fyt_usb0_route.sh missing"
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'start fyt_usb0_route' \

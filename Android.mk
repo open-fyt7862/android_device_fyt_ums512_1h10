@@ -61,7 +61,10 @@ include $(BUILD_PHONY_PACKAGE)
 # Recents). Fetched by prebuilt/fetch-librehu.sh; privileged permissions in
 # configs/privapp-permissions-librehu.xml.
 # -----------------------------------------------------------------------------
-ifneq ($(wildcard $(LOCAL_PATH)/prebuilt/librehu/LibreHU-Launcher.apk),)
+-include $(LOCAL_PATH)/fyt-config.local.mk
+include $(LOCAL_PATH)/fyt-config.mk
+
+ifeq ($(FYT_LAUNCHER),librehu)
 include $(CLEAR_VARS)
 LOCAL_MODULE := LibreHULauncher
 LOCAL_MODULE_CLASS := APPS
@@ -72,6 +75,35 @@ LOCAL_PRIVILEGED_MODULE := true
 LOCAL_DEX_PREOPT := false
 LOCAL_OVERRIDES_PACKAGES := TrebuchetQuickStep
 include $(BUILD_PREBUILT)
+endif
+
+# -----------------------------------------------------------------------------
+# FytRemovedApps: installs nothing; LOCAL_OVERRIDES_PACKAGES drops the listed LineageOS apps from the
+# image (FYT_REMOVE_LINEAGE_APPS in fyt-config.mk). Trebuchet is always dropped: FYT ships its own
+# com.android.launcher3 on /oem, which is scanned first, so Trebuchet (same package) never installs anyway.
+# -----------------------------------------------------------------------------
+include $(CLEAR_VARS)
+LOCAL_MODULE := FytRemovedApps
+LOCAL_MODULE_CLASS := APPS
+LOCAL_MODULE_TAGS := optional
+LOCAL_OVERRIDES_PACKAGES := $(FYT_REMOVE_LINEAGE_APPS) TrebuchetQuickStep
+LOCAL_UNINSTALLABLE_MODULE := true
+LOCAL_CERTIFICATE := PRESIGNED
+LOCAL_SRC_FILES := /dev/null
+include $(BUILD_PREBUILT)
+
+# -----------------------------------------------------------------------------
+# FytSettingsLabelOverlay: static resource overlay on FYT's settings app (com.syu.settings) so the launcher
+# shows "FYT Settings" next to LineageOS's "Settings". Installed in /product/overlay (vendor is prebuilt).
+# -----------------------------------------------------------------------------
+ifeq ($(FYT_RENAME_FYT_SETTINGS),true)
+include $(CLEAR_VARS)
+LOCAL_PACKAGE_NAME := FytSettingsLabelOverlay
+LOCAL_MANIFEST_FILE := overlay-rro/fyt-settings-label/AndroidManifest.xml
+LOCAL_RESOURCE_DIR := $(LOCAL_PATH)/overlay-rro/fyt-settings-label/res
+LOCAL_SDK_VERSION := current
+LOCAL_PRODUCT_MODULE := true
+include $(BUILD_RRO_PACKAGE)
 endif
 
 endif
