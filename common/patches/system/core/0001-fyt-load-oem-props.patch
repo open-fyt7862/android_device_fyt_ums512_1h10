@@ -56,7 +56,7 @@ diff --git a/init/property_service.cpp b/init/property_service.cpp
 +
 +// Stock does open()+read(N)+strlen(); sysfs values are short ASCII. We trim
 +// whitespace so a trailing '\n' never ends up in a property.
-+// TODO(fyt): stock reads at most N bytes per file (platform/appplatform 6,
++// Note: stock reads at most N bytes per file (platform/appplatform 6,
 +// subplatform 4, rotation 4, boardtype 32). Live values are all shorter than
 +// that (6315, 6315, 1, 0, F), so a full read + trim gives identical results.
 +static bool FytReadSysfs(const char* path, std::string* out) {
@@ -77,7 +77,7 @@ diff --git a/init/property_service.cpp b/init/property_service.cpp
 +static void FytSetPlatform() {
 +    std::string value;
 +    if (FytReadSysfs("/sys/fytver/platform", &value)) {
-+        // TODO(fyt): stock writes the literal "6315" here (immediate in the
++        // Note: stock writes the literal "6315" here (immediate in the
 +        // binary), not the sysfs value. The two are equal on this unit.
 +        property_set("sys.fyt.platform", "6315");
 +        property_set("ro.fyt.realplatform", value);
@@ -103,8 +103,8 @@ diff --git a/init/property_service.cpp b/init/property_service.cpp
 +        return;
 +    }
 +    cid.resize(32);
-+    // TODO(fyt): check who reads "serialno" (sqlactive/activation?). The live
-+    // unit has it; verify with `getprop serialno` after boot.
++    // TODO(fyt): open. Not yet checked which FYT binary reads "serialno"
++    // (sqlactive, for activation?). Stock sets it, so we set it too.
 +    property_set("serialno", cid);
 +    property_set("ro.serialno", cid);
 +}
@@ -193,7 +193,7 @@ diff --git a/init/property_service.cpp b/init/property_service.cpp
 +    }
 +    load_properties_from_file("/oem/fota_build.prop", nullptr, properties);
 +    load_properties_from_file("/oem/app/fyt_build.prop", nullptr, properties);
-+    // TODO(fyt): stock also loads /system/app/app2system.prop first of all
++    // Note: stock also loads /system/app/app2system.prop first of all
 +    // (before prop.default). It does not exist on the unit, so it is not ported.
 +
 +    FytSetSubPlatform();

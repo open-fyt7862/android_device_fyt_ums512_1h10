@@ -8,8 +8,8 @@
 on early-init
     # Without the system/core patch the root image has a real /oem directory
     # (no BOARD_FYT_OEM_LINK), so make /oem show the oem partition with a bind
-    # mount. TODO(fyt): verify the bind mount is visible in the default mount
-    # namespace used by zygote/apps (Q clones it from the bootstrap namespace;
-    # / is MS_SHARED, so it should propagate). Check `ls /oem/app` from adb shell.
+    # mount. TODO(fyt): open. This fallback was never booted. Check that the bind
+    # mount is visible to zygote and apps (Q clones their namespace from the bootstrap
+    # one; / is MS_SHARED, so it should propagate). Run `ls /oem/app` from adb shell.
     mount none /fem /oem bind
     exec - root root -- /system/bin/sh /system/bin/fyt_props.sh

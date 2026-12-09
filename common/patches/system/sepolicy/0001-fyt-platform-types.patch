@@ -35,8 +35,8 @@ new file mode 100644
 +# Stock FYT shipped almost no allow rules for these types (only declarations,
 +# init transitions and dontaudits): the unit boots with androidboot.selinux=permissive
 +# from its DTB. We add only what makes the domains usable and keeps labels valid.
-+# TODO(fyt): if the build is ever run enforcing, collect the denials listed in
-+# docs:fyt-software/car-stack-runtime.md and add them here (or in the device policy).
++# TODO(fyt): open. The builds run permissive. To go enforcing, collect the denials
++# on the unit (see docs:fyt-software/car-stack-runtime.md) and add them here.
 +
 +# Daemons started by the kept vendor init.syu.rc from /system/bin.
 +init_daemon_domain(sqlwarn)
@@ -48,7 +48,7 @@ new file mode 100644
 +add_service(system_server, syu_service)
 +
 +# sqlfmserver registers "sqlfmserver"/"sqlfmservice".
-+# TODO(fyt): sqlfmserver also needs binder_use()/binder_call(); permissive for now.
++# TODO(fyt): open. sqlfmserver also needs binder_use()/binder_call() when enforcing.
 +add_service(sqlfmserver, lsec_service)
 diff --git a/fyt/private/property_contexts b/fyt/private/property_contexts
 new file mode 100644
@@ -83,7 +83,7 @@ new file mode 100644
 +
 +# plat_file_contexts:78 /dev/i2c-[0-9]+ (MFi chip on i2c-3, com.syu.ms); dropped from AOSP public in Q, re-added by FYT/Unisoc
 +type i2c_device, dev_type;
-+# declared in stock plat; no context entry found (TODO: which block node?)
++# declared in stock plat; no context entry found. TODO(fyt): open, which block node?
 +type lsec_block_device, dev_type;
 +# plat_file_contexts:314 /dev/sqlradio
 +type lsec_device, dev_type;

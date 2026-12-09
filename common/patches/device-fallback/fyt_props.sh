@@ -3,7 +3,7 @@
 # FYT P0 fallback: what FYT's patched init does, done from an early-init exec
 # instead. Use it only if patches/system/core/0001-fyt-load-oem-props.patch is not
 # applied (both together are harmless: every setprop of an ro.* that is already
-# set just fails).
+# set just fails). Builds 1-5 used the init patch; this fallback was never booted.
 #
 # Installed by the device tree as /system/bin/fyt_props.sh and run by
 # fyt-oem.rc (on early-init, as root, before any FYT service or app starts).
@@ -11,11 +11,11 @@
 # Differences from the init patch (and from stock):
 #  - Runs after property_load_boot_defaults(), so an ro.* key that a build.prop
 #    already set cannot be overridden by /oem/app/*.prop (stock: later file wins).
-#    TODO(fyt): diff `getprop` against the stock unit's getprop to
+#    TODO(fyt): open. Diff `getprop` against the stock unit's getprop to
 #    confirm no fyt.prop/config.txt key collides with a build.prop key.
 #  - Runs as u:r:init:s0 only because the unit boots permissive (an exec without
-#    a domain transition is refused when enforcing). TODO(fyt): give it a domain
-#    if the build ever goes enforcing.
+#    a domain transition is refused when enforcing). TODO(fyt): open. Give it a
+#    domain if the build ever goes enforcing.
 
 log() { echo "fyt_props: $*" > /dev/kmsg; }
 

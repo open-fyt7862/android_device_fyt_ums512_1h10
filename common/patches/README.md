@@ -7,10 +7,31 @@ types used by the kept stock vendor policy, and the `syu` binder in `system_serv
 
 Target: Joying JY-TQ160N4G-1, FYT platform 6315, Unisoc UIS7862 (`ums512_1h10`), stock build 35420.
 
-**Status: not compile-tested.** The LineageOS tree has not been synced yet. Every patch was checked
-to apply cleanly (`patch -p1`) to the `lineage-17.1` files fetched from GitHub on 2026-12-08, and the
-Java sources of P1 type-check with `javac` against minimal Android stubs. Lines that need checking
-on the first build or boot carry a `TODO(fyt)` comment.
+**Status: built and booted.** The patches went into five full LineageOS 17.1 builds
+(2026-12-08 to 2026-12-09). Builds 1 to 4 booted on the reference unit (Joying JY-TQ160N4G-1,
+stock build 35420). Build 4 runs on the unit now: `com.syu.ms` and the `/oem` apps run, the
+reverse camera works, wired CarPlay works and ADB works. CarPlay in build 4 needed manual `usb0`
+policy routes; build 5 adds them with the device tree's `rootdir` script `fyt_usb0_route.sh`.
+SELinux is permissive in every build; nothing has been run enforcing.
+
+The builds use the `system/core` patch (P0). The `device-fallback/` path (`fyt-oem.rc` +
+`fyt_props.sh`) has not been built or booted.
+
+Open items, each marked `TODO(fyt): open` in the code:
+
+- P0: which FYT binary reads `serialno` (maybe `sqlactive`, for activation).
+- P0b: the denials FYT needs in enforcing mode. Nobody has collected them yet.
+- P0b: `sqlfmserver` needs `binder_use()`/`binder_call()` rules before enforcing mode.
+- P0b: which block node `lsec_block_device` labels. Stock has no context entry for it.
+- P1: no check yet for hidden-API warnings on `com/syu/ipc` from `/oem` apps that are not
+  platform-signed.
+- Fallback: whether the `/fem` on `/oem` bind mount is visible to zygote and apps.
+- Fallback: a `getprop` diff against the stock unit, to confirm no `/oem` prop key collides
+  with a `build.prop` key.
+- Fallback: `fyt_props.sh` has no SELinux domain of its own.
+
+Other `TODO(fyt)` notes from before the first build were answered by the boot (the `/oem` props
+are set and the FYT apps run). They are now plain `Note:` comments.
 
 ## Contents
 
@@ -117,7 +138,8 @@ The in-tree patch is the same size and keeps the stock order.
 `early-init` runs before every service class and every app, so the ordering for `com.syu.ms` holds.
 Limits: it runs after `property_load_boot_defaults()`, so an `ro.*` key that a `build.prop` already
 set cannot be overridden by `/oem` files. On this unit no `fyt.prop`/`config.txt` key is in any
-build.prop (checked against the dumped build.prop files), but verify after boot. Also, it relies on
+build.prop (checked against the dumped build.prop files). The fallback has not been booted, so this
+is not verified on the unit. Also, it relies on
 permissive mode, because it runs without its own SELinux domain. Don't set `BOARD_FYT_OEM_LINK`
 when you use only the fallback.
 
@@ -202,8 +224,8 @@ nodes keep the generic label. So P0b is still required.
   `updateAll()`/`updateOne()` (`@hide`).
 - Hidden API: all members that apps call are `@UnsupportedAppUsage` (greylist). Platform-signed apps
   (`com.syu.ms`, the systemui-uid apps) are exempt anyway; this covers `/oem` apps that are not
-  platform-signed (`com.syu.steer` has no shared UID). TODO: after boot, check
-  `adb logcat | grep -i "hidden.*com/syu/ipc"`.
+  platform-signed (`com.syu.steer` has no shared UID). Open: nobody has run
+  `adb logcat | grep -i "hidden.*com/syu/ipc"` on the unit yet.
 - `services/core/java/com/android/server/RemoteToolkitBsp.java`, `MGesture.java`: same behaviour as
   stock (handler thread `lsec` at `THREAD_PRIORITY_URGENT_DISPLAY`, codes 5/7/9 to clients,
   `/proc/<pid>/cmdline` lookups, navigation package list, `sys.fyt.volume` poller only with
@@ -217,8 +239,7 @@ nodes keep the generic label. So P0b is still required.
 
 ## Verify on the unit
 
-Run these over `adb` after the first LineageOS boot. Expected values come from the stock unit
-(stock unit).
+Run these over `adb` on a LineageOS boot. Expected values come from the stock unit.
 
 ```bash
 # P0: link and props
@@ -256,12 +277,12 @@ adb logcat -b all -d | grep -E "SYU Service|fyt_service|syu_service"   # "SYU Se
 
 ## Risks
 
-- **Not compiled yet.** Most likely build breaks: a LineageOS-only type colliding with one of the
-  79 declared types (search `device/lineage/sepolicy` for `qemu_prop`, `i2c_device`,
-  `hprof_file` first); a Q neverallow or `sepolicy_tests` check on domains with no rules; the
-  hidden-API/`@UnsupportedAppUsage` tooling complaining about the new classes.
-- **`/oem` as a symlink** (`BOARD_FYT_OEM_LINK`): stock does the same, but nothing in LineageOS has
-  been tested with it. If something trips on it, use the fallback's bind mount instead.
+- **New LineageOS changes can break the build.** The patches build against the pinned
+  `lineage-17.1` inputs. Likely breaks after a re-sync: a LineageOS-only type colliding with one
+  of the 79 declared types (`qemu_prop`, `i2c_device`, `hprof_file`); a Q neverallow or
+  `sepolicy_tests` check on domains with no rules.
+- **`/oem` as a symlink** (`BOARD_FYT_OEM_LINK`): works in builds 1 to 4, and the `/oem` apps run.
+  If something trips on it later, the fallback's bind mount is an untested alternative.
 - **Security:** like stock, `syu` is an `app_api_service`: any app can call
   `sendToSyuServiceAudioInformation()` and push "button" events (code 2) into `com.syu.ms`, which
   then injects real key events. Kept for compatibility; restrict it once P3 shows who must call it.
