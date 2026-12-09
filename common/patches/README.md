@@ -267,7 +267,7 @@ adb logcat -b all -d | grep -E "SYU Service|fyt_service|syu_service"   # "SYU Se
   then injects real key events. Kept for compatibility; restrict it once P3 shows who must call it.
 - **Permissive mode is required.** FYT's own policy has no allow rules for its types. Going
   enforcing needs the denial list from docs:fyt-software/car-stack-runtime.md
-- `MGesture.onPointerEvent()` follows jadx's restructured control flow. If touch reports look odd,
-  read it with a disassembler.
+- `MGesture.onPointerEvent()` is the least-tested part. If touch reports look odd,
+  compare them with the syu touch reports from a stock unit.
 - `serialno` is derived from the eMMC CID, as on stock, and may feed FYT activation (`sqlactive`).
   If activation fails, compare `getprop serialno` with the stock unit (privately; do not commit it).

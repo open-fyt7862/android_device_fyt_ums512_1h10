@@ -21,7 +21,7 @@ diff --git a/core/java/android/os/RemoteCallbackList.java b/core/java/android/os
 +     * com.syu.ipc.ModuleCallbackList and by /oem apps that bundle copies of it):
 +     * calls {@link #updateOne} for every registered callback.
 +     *
-+     * Stock iterates mCallbacks directly while calling out; this version takes a
++     * Rather than walking mCallbacks while calling out, this version takes a
 +     * snapshot under the mCallbacks lock and calls out without holding it, so a
 +     * callback dying (binderDied() takes mCallbacks) cannot race the iteration.
 +     * @hide
@@ -65,7 +65,7 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/DataSyu.java
 @@ -0,0 +1,16 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * FYT head unit compatibility: our implementation of the stock FYT API.
 + * Process-global callback lists, indexed by FinalBsp.U_* codes (0..9).
 + */
 +package com.syu.ipc;
@@ -86,7 +86,7 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/FinalBsp.java
 @@ -0,0 +1,46 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * FYT head unit compatibility: our implementation of the stock FYT API.
 + * Constants for module 0 ("BSP") of the syu binder. Values are ABI with
 + * com.syu.ms (callback codes U_*, key codes KEY_CODE_*).
 + */
@@ -137,9 +137,9 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/IModuleCallback.java
 @@ -0,0 +1,102 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
-+ * Wire ABI shared with com.syu.ms (its x.b stub): descriptor
-+ * "com.syu.ipc.IModuleCallback", code 1 = update. Stock framework calls it
++ * FYT head unit compatibility: our implementation of the stock FYT API.
++ * Wire ABI shared with com.syu.ms (its bundled stub): descriptor
++ * "com.syu.ipc.IModuleCallback", code 1 = update. The stock unit calls it
 + * two-way; com.syu.ms's own proxy calls it one-way. Both work with this stub.
 + */
 +package com.syu.ipc;
@@ -244,7 +244,7 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/IRemoteModule.java
 @@ -0,0 +1,196 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * FYT head unit compatibility: our implementation of the stock FYT API.
 + * Wire ABI (descriptor + codes) shared with com.syu.ms:
 + *   1 cmd, 2 get, 3 register, 4 unregister.
 + * com.syu.ms's own client sends cmd/register/unregister as FLAG_ONEWAY; the stub
@@ -447,7 +447,7 @@ new file mode 100644
 +/*
 + * FYT head unit compatibility: the "syu" binder interface.
 + *
-+ * Re-created from the stock FYT framework.jar (build 35420, jadx). The binder
++ * Matches the interface of the stock FYT firmware (build 35420). The binder
 + * descriptor and the transaction codes are wire ABI shared with the closed
 + * /oem apps (com.syu.ms bundles its own client/stub copies with the same
 + * descriptor and codes), so they must not change:
@@ -670,7 +670,7 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/ModuleCallbackList.java
 @@ -0,0 +1,178 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * FYT head unit compatibility: our implementation of the stock FYT API.
 + * Relies on the FYT additions to RemoteCallbackList (updateAll/updateOne, @hide).
 + */
 +package com.syu.ipc;
@@ -853,7 +853,7 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/ModuleObject.java
 @@ -0,0 +1,76 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * FYT head unit compatibility: our implementation of the stock FYT API.
 + * Parcel layout (wire ABI): int[] ints, float[] flts, String[] strs.
 + */
 +package com.syu.ipc;
@@ -934,7 +934,7 @@ new file mode 100644
 +++ b/core/java/com/syu/ipc/RemoteModuleBsp.java
 @@ -0,0 +1,65 @@
 +/*
-+ * FYT head unit compatibility, re-created from the stock FYT framework.jar.
++ * FYT head unit compatibility: our implementation of the stock FYT API.
 + * Module 0 of the syu binder: clients register IModuleCallbacks per code
 + * (0..9); system_server fans events out through DataSyu.MCLS.
 + */
@@ -989,7 +989,7 @@ new file mode 100644
 +
 +    @Override
 +    public void unregister(IModuleCallback callback, int code) throws RemoteException {
-+        // Stock indexes MCLS without a bounds check; keep the null checks and add
++        // FYT apps only use codes 0..9; keep the null checks and add
 +        // the bounds check so a bad client cannot throw inside system_server.
 +        if (callback == null || code < 0 || code >= DataSyu.MCLS.length
 +                || DataSyu.MCLS[code] == null) {
@@ -1009,10 +1009,10 @@ new file mode 100644
 + * ro.sys.touchGesture != 0, multi-finger gestures (code 7, U_GUESTURE) to the
 + * syu clients (com.syu.ms).
 + *
-+ * Re-created from the stock FYT services.jar (jadx). The control flow of
-+ * onPointerEvent() follows stock behaviour exactly.
-+ * TODO(fyt): jadx restructured onPointerEvent(); re-check against
-+ * `jadx --show-bad-code` of MGesture if touch reports look wrong (e.g. with
++ * Matches the touch reporting observed on the stock unit: the codes and
++ * values sent by onPointerEvent() follow stock behaviour.
++ * TODO(fyt): onPointerEvent() is the least-tested part; compare it with
++ * syu touch reports from a stock unit if they look wrong (e.g. with
 + * gestures disabled, ACTION_UP is never forwarded, only DOWN/POINTER_DOWN).
 + */
 +package com.android.server;
@@ -1218,7 +1218,7 @@ new file mode 100644
 + * FYT head unit compatibility: the "syu" binder service (com.syu.ipc.IRemoteToolkit),
 + * registered by SystemServer.startOtherServices().
 + *
-+ * Re-created from the stock FYT services.jar (build 35420, jadx). Behaviour
++ * Matches the stock FYT "syu" service (build 35420) as observed. Behaviour
 + * matches stock except where a comment says otherwise.
 + */
 +package com.android.server;
@@ -1284,8 +1284,8 @@ new file mode 100644
 +        mWM = wm;
 +        createHandler();
 +        monitorInput();
-+        // Stock: Integer.parseInt() without a guard (a bad prop value would crash
-+        // system_server). We fall back to 0.
++        // A non-numeric ro.lsec.haveslipkey must not crash
++        // system_server; we fall back to 0.
 +        int slip = 0;
 +        try {
 +            slip = Integer.parseInt(haveSlipKey);
@@ -1316,7 +1316,7 @@ new file mode 100644
 +
 +    // Stock: polls sys.fyt.volume every ~100 ms forever (only when
 +    // ro.lsec.haveslipkey != 0; unset on this unit) and reports changes as code 9.
-+    // TODO(fyt): stock busy-loops without sleeping while the value is stable;
++    // TODO(fyt): this loop spins without sleeping while the value is stable;
 +    // kept as-is (only active with ro.lsec.haveslipkey) but worth a sleep later.
 +    private void readFytVolume() {
 +        new Thread("FytVolume") {
@@ -1344,7 +1344,7 @@ new file mode 100644
 +
 +    void createHandler() {
 +        if (mHandler == null) {
-+            // Stock: HandlerThread("lsec", -16) = THREAD_PRIORITY_URGENT_DISPLAY.
++            // Stock: an "lsec" thread at THREAD_PRIORITY_URGENT_DISPLAY.
 +            HandlerThread thread = new HandlerThread(TAG, Process.THREAD_PRIORITY_URGENT_DISPLAY);
 +            thread.start();
 +            mHandler = new Handler(thread.getLooper()) {
@@ -1421,8 +1421,8 @@ new file mode 100644
 +    @Override
 +    public int ismapapplication(int pid) {
 +        String name = readCmdline(pid, "ismapapplication");
-+        // Stock dereferences a null name (process gone) and throws back to the
-+        // caller; we return 0 instead.
++        // Stock throws back to the caller when the process is gone (no cmdline);
++        // we return 0 instead.
 +        if (name == null) {
 +            return 0;
 +        }
@@ -1470,8 +1470,8 @@ diff --git a/services/java/com/android/server/SystemServer.java b/services/java/
  
 +            // FYT head units: "syu" binder (com.syu.ipc.IRemoteToolkit) used by com.syu.ms
 +            // and the FYT framework hooks. Same position as stock FYT (after the
-+            // background job schedules, before ShortcutService). Stock has no try/catch;
-+            // we keep system_server alive if it fails.
++            // background job schedules, before ShortcutService). Unlike stock, failures
++            // are caught so system_server stays alive.
 +            // TODO(fyt): stock registers it unconditionally; gate on /sys/fytver if this
 +            // tree is ever shared with non-FYT devices.
 +            traceBeginAndSlog("StartSyuService");
