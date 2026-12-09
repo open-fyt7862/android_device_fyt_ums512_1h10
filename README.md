@@ -33,8 +33,24 @@ Userdebug is the bring-up target. A user/release image remains blocked by the ma
 - `units/<unit>/`: unit identity and hardware parameters.
 - `rootdir/`, `sepolicy/`: bounded init, DAC and SELinux integration.
 - `fyt-modload`, `fyt-deadline`: integration helpers.
-- `external/` projects are supplied by the pinned LineageOS manifest and copied into the tree by the parent
-  integration tooling.
+- `patches/`, `modules/`, `tools/`, `tests/`: build-required Android patches, module policy, validators and host tests.
+- `manifests/local_manifest.xml`: developer manifest for this branch and the pinned component repositories.
 
-The architecture, evidence gates and build procedure are maintained in the parent UIS7862 project under
-`kernel-5.15/`.
+## Preparing a LineageOS tree
+
+```bash
+repo init -u https://github.com/LineageOS/android -b lineage-22.2
+mkdir -p .repo/local_manifests
+curl -fL https://raw.githubusercontent.com/open-fyt7862/android_device_fyt_ums512_1h10/lineage-22.2/manifests/local_manifest.xml \
+  -o .repo/local_manifests/fyt.xml
+repo sync -c -j8
+# After sync, from device/fyt/ums512_1h10:
+patches/apply.sh "$PWD/../../.."
+python3 -m unittest -v tests/test_device_tree.py
+```
+
+The developer manifest follows the device/vendor `lineage-22.2` tips but pins every component and Android patch
+input. A release uses the parent's immutable `repo manifest -r` snapshot and exact device/vendor commits.
+
+The architecture, evidence gates, kernel integration and release records remain in the parent UIS7862 project
+under `kernel-5.15/`.

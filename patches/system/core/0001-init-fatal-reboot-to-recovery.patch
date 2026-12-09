@@ -1,0 +1,15 @@
+diff --git a/init/reboot_utils.cpp b/init/reboot_utils.cpp
+--- a/init/reboot_utils.cpp
++++ b/init/reboot_utils.cpp
+@@ -37,7 +37,10 @@
+ namespace android {
+ namespace init {
+ 
+-static std::string init_fatal_reboot_target = "bootloader";
++// FYT U-Boot maps "bootloader" to fastboot, which cannot read the restore stick. Recovery can.
++// A verified androidboot.init_fatal_reboot_target value still overrides this default below.
++static std::string init_fatal_reboot_target = "recovery";
++
+ static bool init_fatal_panic = false;
+ 
+ // this needs to read the /proc/* files directly because it is called before

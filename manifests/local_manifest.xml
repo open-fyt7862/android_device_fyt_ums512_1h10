@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Developer manifest for LineageOS lineage-22.2. This file uses the device/vendor branch names so a developer
+    can sync the current integration; release builds must replace those two revisions with the exact commits in
+    the parent release manifest. Every component and Android patch input below is pinned to a full commit.
+
+    Not in this file:
+      - device/fyt/ums512_1h10-kernel: staged kernel artefacts from the separately pinned kernel build.
+      - vendor/fyt/ums512_1h10/units/<unit>/proprietary: private files verified by the vendor branch and never published.
+-->
+<manifest>
+  <remote name="fyt-open" fetch="https://github.com/open-fyt7862/" />
+  <remote name="fyt-fdo" fetch="https://gitlab.freedesktop.org/" />
+  <remote name="fyt-sprd" fetch="https://github.com/sprd-oss-devs/" />
+  <remote name="fyt-librehu" fetch="https://github.com/LibreHU/" />
+
+  <!-- open-fyt7862 product and component sources. Device/vendor branch tips are for development only. -->
+  <project path="device/fyt/ums512_1h10" name="android_device_fyt_ums512_1h10" remote="fyt-open"
+           revision="lineage-22.2" />
+  <project path="vendor/fyt/ums512_1h10" name="android_vendor_fyt_ums512_1h10" remote="fyt-open"
+           revision="lineage-22.2" />
+  <project path="vendor/librehu/fytmcud" name="fytmcud" remote="fyt-open"
+           revision="fac173bbf079f526e66c8951abaccc2af8974d83" />
+  <project path="vendor/librehu/reversecam" name="reversecam" remote="fyt-open"
+           revision="1efe0302fdb9790e1c442b74af8aafb43bcc4c05" />
+  <project path="vendor/librehu/agdspd" name="agdspd" remote="fyt-open"
+           revision="33bdb4b8bce5d7462f88c729d3258c70966aa148" />
+  <project path="vendor/librehu/fyt-audio-hal" name="fyt-audio-hal" remote="fyt-open"
+           revision="509f0dd953ff4fec0865f0d99fc2148078386bec" />
+  <project path="vendor/librehu/fyt-bluetooth-hal" name="fyt-bluetooth-hal" remote="fyt-open"
+           revision="900b2939dacce8d33d297f977c66f0ef99240dc6" />
+
+  <!-- Android patch inputs: fixed revisions, never branch tips (AV-PIN1 subset). -->
+  <remove-project name="LineageOS/android_hardware_interfaces" />
+  <project path="hardware/interfaces" name="LineageOS/android_hardware_interfaces" remote="github"
+           revision="722793b7c3188e0debfa44c30948082a35dbbd0d" upstream="lineage-22.2" />
+  <remove-project name="LineageOS/android_system_core" />
+  <project path="system/core" name="LineageOS/android_system_core" remote="github"
+           revision="bcb8623207cf6e7a51876a891d8b7ad3d04fd8c2" upstream="lineage-22.2" />
+  <remove-project name="LineageOS/android_system_sepolicy" />
+  <project path="system/sepolicy" name="LineageOS/android_system_sepolicy" remote="github"
+           revision="24428bf868b3ee9e4e304615a5564e88ea8f41e5" upstream="lineage-22.2" />
+  <remove-project name="platform/external/minigbm" />
+  <project path="external/minigbm" name="platform/external/minigbm" remote="aosp"
+           revision="d95af8df99a05bcb8679a54dc3ab8e5cd312b38e" upstream="refs/tags/android-15.0.0_r32" />
+
+  <!-- Mesa with Panfrost (G-2; PB-1 fallback is lineage-22.2's own revision, recorded in pins.md). -->
+  <remove-project name="platform/external/mesa3d" />
+  <project path="external/mesa3d" name="mesa/mesa" remote="fyt-fdo"
+           revision="65315b54f0d58875e756846ba6a3fca8816b77b0" upstream="main" />
+
+  <!-- drm_hwcomposer HWC3 (G-1, G-4): lineage-22.2's own AOSP revision, android-15.0.0_r32, built
+       against composer3-V4-ndk (the unfrozen `current` at the hardware/interfaces pin; libvintf
+       reports it as frozen V3 under bp1a). freedesktop `main` needs composer3-V5 and is not used. -->
+  <remove-project name="platform/external/drm_hwcomposer" />
+  <project path="external/drm_hwcomposer" name="platform/external/drm_hwcomposer" remote="aosp"
+           revision="0a9764fe0a15e71ebbeb85e87e10990c23aab47f" upstream="refs/tags/android-15.0.0_r32" />
+
+  <!-- light HAL and lib_driver_cmd_sprdwl (Soong namespace hardware/sprd, set in fyt-hals.mk). -->
+  <project path="hardware/sprd" name="android_hardware_sprd" remote="fyt-sprd"
+           revision="6393a7a3b470a896c39f30a23b1301979e393ea3" upstream="lineage-21" />
+
+  <!-- CarPlay app source (Gradle project; packaged by kernel-5.15/android/librehu/, not by Soong). -->
+  <project path="external/LibreHU-xcertplay-app" name="LibreHU-xcertplay-app" remote="fyt-librehu"
+           revision="bad72bf4c8a01c32fd2b26456e8d8e420ecdca2c" />
+
+  <!-- PIN-1: LibreHU-service fork. Added with its fork commit from references/pins.md, together with
+       FYT_WITH_LIBREHU_SERVICE := true. Upstream base 1cc7e71d1f1f77a0e51ad1268c9fd573545cc3c2 is
+       not the fork and is not built.
+  <project path="external/LibreHU-service" name="<fork>" remote="<fork remote>" revision="<PIN-1 commit>" />
+  -->
+
+  <!-- RD-1: tef668x-radio-hal and LibreHU-FM, with the FM agent's pins, only after RD-1 is accepted
+       (init-selinux.md §4.6), together with FYT_WITH_FM_RADIO := true and FYT_FM_HAL_DIR.
+  -->
+</manifest>

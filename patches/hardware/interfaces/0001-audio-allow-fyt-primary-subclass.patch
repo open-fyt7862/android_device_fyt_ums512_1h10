@@ -1,0 +1,12 @@
+diff --git a/audio/aidl/default/include/core-impl/ModulePrimary.h b/audio/aidl/default/include/core-impl/ModulePrimary.h
+--- a/audio/aidl/default/include/core-impl/ModulePrimary.h
++++ b/audio/aidl/default/include/core-impl/ModulePrimary.h
+@@ -22,7 +22,7 @@
+ 
+ namespace aidl::android::hardware::audio::core {
+ 
+-class ModulePrimary final : public Module {
++class ModulePrimary : public Module {
+   public:
+     ModulePrimary(std::unique_ptr<Configuration>&& config)
+         : Module(Type::DEFAULT, std::move(config)) {}

@@ -1,0 +1,20 @@
+diff --git a/audio/aidl/default/apex/com.android.hardware.audio/Android.bp b/audio/aidl/default/apex/com.android.hardware.audio/Android.bp
+--- a/audio/aidl/default/apex/com.android.hardware.audio/Android.bp
++++ b/audio/aidl/default/apex/com.android.hardware.audio/Android.bp
+@@ -18,7 +18,6 @@ apex {
+     vendor: true,
+ 
+     binaries: [
+-        "android.hardware.audio.service-aidl.example",
+         "android.hardware.audio.effect.service-aidl.example",
+     ],
+     native_shared_libs: [
+@@ -49,8 +48,5 @@ apex {
+         "libvolumesw",
+     ],
+     prebuilts: [
+-        "android.hardware.audio.service-aidl.example.rc",
+-        "android.hardware.audio.service-aidl.xml",
+-        "android.hardware.bluetooth.audio.xml",
+     ],
+     required: [

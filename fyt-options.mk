@@ -15,11 +15,8 @@ FYT_OPTIONS_MK_INCLUDED := true
 # -----------------------------------------------------------------------------
 # Tree locations (inside the lineage-22.2 tree; prepared by the Android sync step, never by repo)
 # -----------------------------------------------------------------------------
-# FYT_SRC_DIR holds copied integration tools (Soong does not follow source symlinks by default):
-#   tools/      <- kernel-5.15/tools
-#   librehu/    <- kernel-5.15/android/librehu (only after PIN-1)
-# Each owned userspace component is copied from its external submodule to a separate Android-tree
-# directory. The device tree is copied separately to device/fyt/ums512_1h10.
+# FYT_SRC_DIR holds optional copied integration sources (LibreHU-service only after PIN-1).
+# Build tools live in this device repository. Owned userspace components are separate projects in the Android tree.
 FYT_DEVICE_PATH := device/fyt/ums512_1h10
 include $(FYT_DEVICE_PATH)/fyt-unit.mk
 FYT_SRC_DIR := vendor/librehu/fyt6315
@@ -28,7 +25,7 @@ FYT_REVERSECAM_DIR := vendor/librehu/reversecam
 FYT_AGDSPD_DIR := vendor/librehu/agdspd
 FYT_AUDIO_HAL_DIR := vendor/librehu/fyt-audio-hal
 FYT_BLUETOOTH_HAL_DIR := vendor/librehu/fyt-bluetooth-hal
-FYT_TOOLS_DIR := $(FYT_SRC_DIR)/tools
+FYT_TOOLS_DIR := $(FYT_DEVICE_PATH)/tools
 FYT_LIBREHU_DIR := $(FYT_SRC_DIR)/librehu
 
 # Kernel artefacts staged from ~/k515 (LineageOS "<device>-kernel" convention):

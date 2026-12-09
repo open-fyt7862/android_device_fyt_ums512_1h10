@@ -1,0 +1,85 @@
+# Vendor module groups and load-order constraints (kernel-5.15/specs/android-vendor.md §3).
+# Read by tools/gen-modules-rc.py (writes m0/m1/m2.list and fyt.modules.rc) and
+# tools/check-modules.py (V-MD-01). Format: the YAML subset gen-modules-rc.py accepts
+# (block mappings and lists of plain names, two-space indentation, no tabs).
+#
+# groups: the EXACT membership of each group, in intended load order. Every module in the
+#   build's modules.dep must appear in exactly one group, and every module here must be built.
+#   The generator keeps this order except where a modules.dep dependency or an edge below
+#   forces a module later. Names compare with '-' and '_' treated alike.
+# edges: "a -> b" means a loads before b although b has no symbol dependency on a.
+# forbidden: modules that must never be built (android-vendor.md §3 "Excluded", test fixtures).
+#
+# Names of the realme EXT_MODULES entries are the KO_MODULE_NAME / obj-m values of their
+# Kbuild/Makefile at modules tree df1fc96b4fa7 (read 2026-12-09). In-tree names are the obj-m
+# targets at kernel f124aeba5390 for the symbols fyt6315.fragment sets =m; `ums512-gpu-glue`
+# is the module patch 0004 adds ([S], display-gpu.md §4).
+#
+# Not complete yet (fails closed): the in-tree M1/M2 modules that come from gki_defconfig and
+# sprd_gki_sharkl5Pro.fragment (IOMMU, DMA-BUF heaps, mailbox, SIPC core, pwm, backlight,
+# thermal/cpufreq/devfreq, rtc-sc27xx, efuse, MUSB + PHY) are =m or =y depending on the merged
+# .config, so they are added from the B1/fyt modules.dep, not guessed. Until then
+# gen-modules-rc.py rejects the real build with "module(s) in modules.dep but in no group".
+schema: 1
+groups:
+  m0:
+    - fyt_ioctrl                          # own submodule, external/fyt-kernel-drivers/fyt-ioctrl
+  m1:
+    - sprd-dmabuf                         # kernel5.15/dmabufheap
+    - sprd-drm                            # kernel5.15/display/dispc (patch m0001)
+    - sprd_camsys_pw_domain               # common/camera/power
+    - sprd_camera                         # common/camera/cam_sys
+    - sprd_sensor                         # common/camera/sensor (patch m0002)
+    - tp2850                              # own submodule, external/fyt-kernel-drivers/tp2850
+    - mmdvfs                              # common/camera/mmdvfs
+    - sprd_cpp                            # common/camera/cpp
+    - audio_mem                           # audio/sprd_audio/audiomem
+    - agdsp_pd                            # audio/sprd_audio/agdsp_pd
+    - audio_sipc                          # audio/sprd_audio/audiosipc
+    - sprd_audcp_dvfs                     # audio/sprd_audio/audiodvfs
+    - sprd_apipe                          # audio/sprd_audio/audio_pipe
+    - audio-pipe                          # audio/sprd_audio/audiopipe
+    - sprd_audcp_boot                     # audio/sprd_audio/audiocpboot
+    - mcdt_hw                             # audio/sprd_audio/mcdt/mcdt_r1p0
+    - snd-soc-sprd-card                   # audio/sprd/machine/sprd_card
+    - sprd-platform-pcm-routing           # audio/sprd/platform/platform_routing
+    - sprd-dmaengine-pcm                  # audio/sprd/platform/dmaengine_pcm
+    - sprd-compr-2stage-dma               # audio/sprd/platform/compr_2stage_dma
+    - snd-soc-sprd-vbc-v4                 # audio/sprd/dai/vbc/v4/vbc_dai
+    - snd-soc-sprd-vbc-fe                 # audio/sprd/dai/vbc/v4/fe_dai
+    - snd-soc-sprd-dummy-codec            # audio/sprd/codec/dummy-codec
+    - snd-soc-sprd-codec-sc2730           # audio/sprd/codec/sprd/sc2730/codec
+    - snd-soc-sprd-codec-sc2730-power     # audio/sprd/codec/sprd/sc2730/power
+    - snd-soc-sprd-codec-sc2730-power-dev # audio/sprd/codec/sprd/sc2730/power_dev
+    - ums512-gpu-glue                     # in-tree, patch 0004, CONFIG_UMS512_GPU_GLUE=m
+    - panfrost                            # in-tree, CONFIG_DRM_PANFROST=m
+    - goodix                              # in-tree, CONFIG_TOUCHSCREEN_GOODIX=m (GT911)
+  m2:
+    - unisoc_wcn_bsp                      # wcn/bsp/unisoc_wcn_bsp (patch m0003)
+    - sprd_wlan_combo                     # wcn/wlan/wlan_combo
+    - sprdbt_tty                          # wcn/bluetooth/driver
+    - unisoc_gnss_common_ctl_all          # wcn/gnss/unisoc_gnss/gnss_common_ctl
+    - vpu                                 # video/sprd-vpu
+    - sprd-vsp-pw-domain                  # video/sprd-vsp-power
+    - jpg                                 # video/sprd-jpg
+    - fan54015-charger                    # in-tree, CONFIG_CHARGER_FAN54015=m
+edges:
+  - sprd_sensor -> tp2850
+  - ums512-gpu-glue -> panfrost
+forbidden:
+  - sample                                # kernel5.15/sample
+  - microarray_fp                         # kernel5.15/microarray
+  - mali_gondul                           # kernel5.15/gpu/gondul (blob GPU route only)
+  - ssd20xx_ts                            # touchscreen/ssl_ssd20xx
+  - synaptics_dsx_td4310                  # touchscreen/synaptics_dsx_td4310
+  - sprd_vdsp                             # npu/vdsp
+  - flash_ic_ocp8137                      # common/camera/flash/ocp8137
+  - sprd_flash_drv                        # common/camera/flash/flash_drv
+  - sprd_fm                               # wcn/fm/driver (radio uses TEF6686)
+  - sprd-gsp                              # display/gsp
+  - audio-dsp-dump                        # audio/sprd_audio/audiodspdump
+  - snd-soc-sprd-pa-ucp1301               # audio/sprd/codec/sprd/ucp1301
+  - sprd_audio_usb_offload                # audio/sprd_audio/usb_offload
+  - unisoc_gnss_dbg                       # wcn/gnss/unisoc_gnss/gnss_dbg
+  - unisoc_gnss_pmnotify_ctl              # wcn/gnss/unisoc_gnss/gnss_pmnotify_ctl
+  - fyt_ioctrl_selftest                   # QEMU test fixture (fyt-board-control.md §11)
