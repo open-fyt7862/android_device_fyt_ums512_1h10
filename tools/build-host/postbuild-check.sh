@@ -143,10 +143,18 @@ else
   fail "init.usb.configfs.rc not found in the image"
 fi
 # App selection (fyt-config.mk): removed LineageOS apps, FYT Settings label overlay, disabled-apps list.
-for app in AudioFX Camera2 TrebuchetQuickStep; do
+for app in AudioFX Camera2; do
   ls -d "$P"/system/app/$app "$P"/system/priv-app/$app "$P"/product/app/$app "$P"/product/priv-app/$app 2>/dev/null | grep -q . \
     && info "$app is in the image (not listed in FYT_REMOVE_LINEAGE_APPS?)" || pass "$app not in the image"
 done
+# Launcher: LineageOS's Trebuchet must be in the image (home app or Recents provider), and patch P11 must
+# keep FYT's /oem Launcher3 (same package name) from hiding it.
+ls -d "$P"/product/priv-app/TrebuchetQuickStep "$P"/system/product/priv-app/TrebuchetQuickStep 2>/dev/null | grep -q . \
+  && pass "TrebuchetQuickStep installed (LineageOS launcher, Recents)" || fail "TrebuchetQuickStep missing from the image"
+grep -q '^ro.fyt.oem.skip_apps=Launcher3$' "$P/system/build.prop" \
+  && pass "ro.fyt.oem.skip_apps=Launcher3 (FYT's /oem launcher not scanned)" || fail "ro.fyt.oem.skip_apps=Launcher3 missing from build.prop"
+grep -q 'ro.fyt.oem.skip_apps' frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java \
+  && pass "P11 in source (PackageManager skips listed /oem apps)" || fail "P11 not applied in frameworks/base"
 [ -f "$P/product/overlay/FytSettingsLabelOverlay.apk" ] \
   && pass "FYT Settings label overlay installed" || info "FYT Settings label overlay not installed (FYT_RENAME_FYT_SETTINGS=false?)"
 grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled-common.txt" && info "shared apps-disabled list turns off com.syu.gallery" || true
@@ -218,8 +226,6 @@ print("\n".join(sorted(priv)))' > "$W/fw-priv"
   [ "$(wc -l < "$W/fw-priv")" -gt 50 ] || fail "could not read framework privileged permissions (parser)"
   [ -z "$missing" ] && pass "all $n privileged permissions of the LibreHU launcher are allowlisted" \
     || fail "privileged permissions missing from the allowlist (system_server would crash): $missing"
-  [ -e "$P/system/product/priv-app/TrebuchetQuickStep" ] || [ -e "$P/product/priv-app/TrebuchetQuickStep" ] \
-    && fail "TrebuchetQuickStep still installed" || pass "TrebuchetQuickStep not installed"
 else
   info "LibreHU launcher not in this image (prebuilt/librehu/ absent)"
 fi

@@ -85,8 +85,8 @@ PRODUCT_PACKAGES += \
     LibreHULauncher
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/privapp-permissions-librehu.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-librehu.xml
-else ifneq ($(FYT_LAUNCHER),launcher3)
-$(error FYT_LAUNCHER must be launcher3 or librehu, not '$(FYT_LAUNCHER)')
+else ifneq ($(FYT_LAUNCHER),trebuchet)
+$(error FYT_LAUNCHER must be trebuchet or librehu, not '$(FYT_LAUNCHER)')
 endif
 
 # LineageOS apps left out: an empty module that overrides them (Android.mk, FytRemovedApps).

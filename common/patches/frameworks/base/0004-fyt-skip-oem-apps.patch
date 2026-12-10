@@ -1,0 +1,38 @@
+Subject: [PATCH] PackageManager: skip /oem apps listed in ro.fyt.oem.skip_apps (P11)
+
+FYT's /oem partition ships its own com.android.launcher3. /oem/app is
+scanned before /product, so it hides LineageOS's Trebuchet, which has the
+same package name. The device tree sets ro.fyt.oem.skip_apps=Launcher3 so
+Trebuchet installs; /oem itself stays unchanged. Only /oem/app is
+affected, and only for the names listed.
+Apply in <lineage>/frameworks/base.
+---
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 5e27920b..15ac211f 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -9224,6 +9224,13 @@ public class PackageManagerService extends IPackageManager.Stub
+         try (ParallelPackageParser parallelPackageParser = new ParallelPackageParser(
+                 mSeparateProcesses, mOnlyCore, mMetrics, mCacheDir,
+                 mParallelPackageParserCallback)) {
++            // FYT head unit: skip the /oem apps named in ro.fyt.oem.skip_apps (comma-separated
++            // file or directory names under /oem/app). FYT's /oem carries its own
++            // com.android.launcher3, which is scanned before /product and would hide
++            // LineageOS's Trebuchet (same package name).
++            final List<String> fytOemSkip = (scanFlags & SCAN_AS_OEM) != 0
++                    ? Arrays.asList(SystemProperties.get("ro.fyt.oem.skip_apps", "").split(","))
++                    : Collections.emptyList();
+             // Submit files for parsing in parallel
+             int fileCount = 0;
+             for (File file : files) {
+@@ -9233,6 +9240,10 @@ public class PackageManagerService extends IPackageManager.Stub
+                     // Ignore entries which are not packages
+                     continue;
+                 }
++                if (fytOemSkip.contains(file.getName())) {
++                    Slog.i(TAG, "FYT: not scanning " + file + " (ro.fyt.oem.skip_apps)");
++                    continue;
++                }
+                 parallelPackageParser.submit(file, parseFlags);
+                 fileCount++;
+             }

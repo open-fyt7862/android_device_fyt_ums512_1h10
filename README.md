@@ -65,7 +65,7 @@ build guides for the host setup.
 
    | Variable | Default | What it does |
    |---|---|---|
-   | `FYT_LAUNCHER` | `launcher3` | home app: FYT's plain Launcher3 (install any launcher you like and pick it as home), or `librehu` for the [LibreHU launcher](https://github.com/LibreHU/LibreHU-Launcher-App) (run `prebuilt/fetch-librehu.sh` first). FYT's car launcher is turned off either way |
+   | `FYT_LAUNCHER` | `trebuchet` | home app: LineageOS's Trebuchet (install any launcher you like and pick it as home), or `librehu` for the [LibreHU launcher](https://github.com/LibreHU/LibreHU-Launcher-App) (run `prebuilt/fetch-librehu.sh` first). Trebuchet stays installed either way for Recents; FYT's own `/oem` Launcher3 is skipped (patch P11). FYT's car launcher is turned off either way |
    | `FYT_REMOVE_LINEAGE_APPS` | `AudioFX Camera2` | LineageOS apps left out of the image (module names). The reverse camera is FYT's own and isn't affected |
    | `FYT_DISABLED_APPS_FILE` | `units/<unit>/apps-disabled.txt` | FYT apps turned off at first boot for this unit, on top of the shared [`common/fyt-apps-disabled.txt`](common/fyt-apps-disabled.txt) (gallery, music, navi shortcut, GPS-uploading weather service, ...). Reversible with `adb shell pm enable <pkg>` |
    | `FYT_RENAME_FYT_SETTINGS` | `true` | FYT's settings app shows as "FYT Settings" next to LineageOS's "Settings" |

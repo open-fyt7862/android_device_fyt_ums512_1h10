@@ -39,8 +39,12 @@ are set and the FYT apps run). They are now plain `Note:` comments.
 |---|---|---|
 | [`system/core/0001-fyt-load-oem-props.patch`](system/core/0001-fyt-load-oem-props.patch) | `system/core` | **P0.** FYT's second-stage `init` additions: `/dev/oem_link`, `/oem` symlink in the root image, the `/oem` prop files and the sysfs-derived `ro.fyt.*` props |
 | [`system/core/0002-init-fatal-reboot-to-recovery.patch`](system/core/0002-init-fatal-reboot-to-recovery.patch) | `system/core` | **P0c.** A fatal `init` error reboots to recovery instead of `bootloader` (fastboot mode on this U-Boot, which never reads the USB stick). |
+| [`system/core/0003-fyt-usb-configfs-as-stock.patch`](system/core/0003-fyt-usb-configfs-as-stock.patch) | `system/core` | USB gadget setup as on stock: the `adb` configuration doesn't bind the gadget itself |
 | [`system/sepolicy/0001-fyt-platform-types.patch`](system/sepolicy/0001-fyt-platform-types.patch) | `system/sepolicy` | **P0b.** Adds `fyt/public` and `fyt/private`: the 79 FYT and Unisoc platform types that the kept vendor policy references, plus FYT file, property and service contexts |
 | [`frameworks/base/0001-fyt-syu-ipc.patch`](frameworks/base/0001-fyt-syu-ipc.patch) | `frameworks/base` | **P1.** `com.syu.ipc.*` in `framework.jar`, `RemoteCallbackList.updateAll/updateOne`, and `RemoteToolkitBsp` + `MGesture` registered as `syu` by `system_server` |
+| [`frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch`](frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch) | `frameworks/base` | **P0d.** No legacy permission-review screen for system apps (FYT's `/oem` apps target old SDKs) |
+| [`frameworks/base/0003-fyt-p4-acc-power.patch`](frameworks/base/0003-fyt-p4-acc-power.patch) | `frameworks/base` | **P4.** ACC power handling (`LsecPower`) and a screen timeout that can't overflow |
+| [`frameworks/base/0004-fyt-skip-oem-apps.patch`](frameworks/base/0004-fyt-skip-oem-apps.patch) | `frameworks/base` | **P11.** PackageManager skips the `/oem/app` entries named in `ro.fyt.oem.skip_apps`. The device tree lists `Launcher3`, so FYT's copy doesn't hide LineageOS's Trebuchet (same package name) |
 | [`device-fallback/`](device-fallback/) | device tree | `BoardConfig.fyt.mk` (lines the device tree needs for P0/P0b, **required in both designs**), and a P0 fallback without the `system/core` patch: `fyt-oem.rc` + `fyt_props.sh` |
 | [`apply.sh`](apply.sh) | | Applies the patches in order |
 

@@ -3,7 +3,7 @@
 # `pm disable-user --user 0 <pkg>` on each. This is reversible with `adb shell pm enable <pkg>`.
 # One package per line. Lines starting with # are ignored. Installed as the shared disabled-app list.
 
-# FYT's car launcher. Replaced by FYT's plain Launcher3 or the LibreHU launcher (FYT_LAUNCHER); the
+# FYT's car launcher. Replaced by LineageOS's Trebuchet or the LibreHU launcher (FYT_LAUNCHER); the
 # first-boot script makes the chosen one the home app before turning this off.
 com.android.launcher4
 
@@ -30,8 +30,8 @@ com.syu.ss
 com.syu.carui
 
 # NOT disabled on purpose:
-# - com.android.launcher3 (/oem/app/Launcher3): shadows LineageOS's Trebuchet and is the recents
-#   provider; disabling it breaks the Recents button.
+# - com.android.launcher3: now LineageOS's Trebuchet (FYT's /oem copy is skipped by patch P11). It is
+#   the Recents provider; disabling it breaks the Recents button.
 # - Kept by choice: com.syu.ms, com.syu.canbus, com.syu.settings, com.syu.steer, com.syu.carlink,
 #   com.syu.radio, com.syu.carradio, com.syu.bt, com.syu.calibration, android.rockchip.update.service,
 #   com.syu.us (reverse camera screen, parking radar, standby screens: needed; docs:fyt-software/core-services.md),

@@ -23,6 +23,7 @@ declare -a order=(
   "frameworks/base|frameworks/base/0001-fyt-syu-ipc.patch"
   "frameworks/base|frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch"
   "frameworks/base|frameworks/base/0003-fyt-p4-acc-power.patch"
+  "frameworks/base|frameworks/base/0004-fyt-skip-oem-apps.patch"
 )
 
 for entry in "${order[@]}"; do

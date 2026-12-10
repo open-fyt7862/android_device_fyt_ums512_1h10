@@ -18,13 +18,14 @@
 FYT_DEV_ACCESS ?= false
 
 # Home app.
-#   launcher3 = the plain Launcher3 that FYT ships as com.android.launcher3 (it also provides Recents).
-#               LineageOS's Trebuchet has the same package name and can't install next to it. Install any
-#               other launcher yourself and pick it as home.
+#   trebuchet = LineageOS's launcher (com.android.launcher3), which also provides Recents. FYT's own
+#               Launcher3 on /oem has the same package name; patch P11 skips it (ro.fyt.oem.skip_apps in
+#               system.prop) so Trebuchet installs. Install any other launcher yourself and pick it as home.
 #   librehu   = the LibreHU launcher as a privileged app and the default home app; needs
-#               prebuilt/librehu/LibreHU-Launcher.apk (run prebuilt/fetch-librehu.sh).
+#               prebuilt/librehu/LibreHU-Launcher.apk (run prebuilt/fetch-librehu.sh). Trebuchet stays
+#               installed for Recents.
 # Either way FYT's car launcher (com.android.launcher4) is turned off at first boot.
-FYT_LAUNCHER ?= launcher3
+FYT_LAUNCHER ?= trebuchet
 
 # LineageOS apps left out of the image (module names). Camera2 is LineageOS's camera app; the reverse
 # camera is FYT's own (com.syu.us) and is not affected.

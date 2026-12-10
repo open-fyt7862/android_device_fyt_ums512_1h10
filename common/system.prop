@@ -19,6 +19,10 @@ qemu.hw.mainkeys=0
 # --- Unit-specific FYT props (platform, MCU, Bluetooth type, /oem config values) are in
 # units/<unit>/system.prop.
 
+# --- P11: don't scan FYT's /oem/app/Launcher3. It has Trebuchet's package name (com.android.launcher3)
+# and is scanned first, so it would hide LineageOS's launcher.
+ro.fyt.oem.skip_apps=Launcher3
+
 # --- Stock /system/build.prop lines kept because vendor/FYT code reads them.
 ro.build.fytid=FYGrp01
 ro.lsec.usb_manufacturer=Unisoc

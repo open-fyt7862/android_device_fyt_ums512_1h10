@@ -59,8 +59,7 @@ include $(BUILD_PHONY_PACKAGE)
 # LibreHU launcher ('main' edition, AGPL-3.0, https://github.com/LibreHU/LibreHU-Launcher-App), as the
 # home app. Kept with LibreHU's own signature (PRESIGNED): its dex and .so files are stored and
 # page-aligned (extractNativeLibs=false), so the build leaves the bytes alone. Not preopted, so the
-# APK stays exactly as released. Replaces LineageOS's Trebuchet (FYT's /oem Launcher3 still provides
-# Recents). Fetched by prebuilt/fetch-librehu.sh; privileged permissions in
+# APK stays exactly as released. LineageOS's Trebuchet stays installed and provides Recents. Fetched by prebuilt/fetch-librehu.sh; privileged permissions in
 # configs/privapp-permissions-librehu.xml.
 # -----------------------------------------------------------------------------
 
@@ -73,20 +72,18 @@ LOCAL_SRC_FILES := ../prebuilt/librehu/LibreHU-Launcher.apk
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_PRIVILEGED_MODULE := true
 LOCAL_DEX_PREOPT := false
-LOCAL_OVERRIDES_PACKAGES := TrebuchetQuickStep
 include $(BUILD_PREBUILT)
 endif
 
 # -----------------------------------------------------------------------------
 # FytRemovedApps: installs nothing; LOCAL_OVERRIDES_PACKAGES drops the listed LineageOS apps from the
-# image (FYT_REMOVE_LINEAGE_APPS in fyt-config.mk). Trebuchet is always dropped: FYT ships its own
-# com.android.launcher3 on /oem, which is scanned first, so Trebuchet (same package) never installs anyway.
+# image (FYT_REMOVE_LINEAGE_APPS in fyt-config.mk).
 # -----------------------------------------------------------------------------
 include $(CLEAR_VARS)
 LOCAL_MODULE := FytRemovedApps
 LOCAL_MODULE_CLASS := APPS
 LOCAL_MODULE_TAGS := optional
-LOCAL_OVERRIDES_PACKAGES := $(FYT_REMOVE_LINEAGE_APPS) TrebuchetQuickStep
+LOCAL_OVERRIDES_PACKAGES := $(FYT_REMOVE_LINEAGE_APPS)
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_SRC_FILES := /dev/null
