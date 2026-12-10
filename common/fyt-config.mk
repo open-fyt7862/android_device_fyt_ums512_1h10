@@ -12,7 +12,7 @@
 #   FYT_REMOVE_LINEAGE_APPS := AudioFX
 #
 # Read through common/fyt-unit.mk (board, product and Android.mk), so it may only set FYT_* variables.
-# The unit is not set here: it comes from the lunch target (lunch lineage_<unit>-userdebug).
+# The unit is not set here: it comes from the lunch target (lunch lineage_<unit>-ap2a-userdebug).
 
 # true: ADB enabled at boot and Wi-Fi ADB on port 5555 (system-dev.prop). For development only.
 FYT_DEV_ACCESS ?= false

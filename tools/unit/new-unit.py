@@ -14,7 +14,7 @@ Writes, for a new unit:
                                                   BoardConfig.mk (draft: fill in the TODO lines), device.mk,
                                                   lineage_<unit>.mk (lunch target), system.prop (draft)
 The unit name is lower case letters, digits and underscores (brand_model, e.g. joying_jy_tq160n4g_1); it
-becomes the lunch target lineage_<unit>-userdebug.
+becomes the lunch target lineage_<unit>-ap2a-userdebug.
 Then run device/fyt/ums512_1h10/extract-files.sh --unit <unit> <vendor dir>/units/<unit>/prebuilt/system.img.
 
 Linux only (reads ext4 images with debugfs from e2fsprogs). Needs the Python "brotli" module or the brotli
@@ -169,7 +169,7 @@ def device_mk(unit):
 def lineage_mk(unit):
     """units/<unit>/lineage_<unit>.mk draft (the lunch target)."""
     return HEADER + (
-        "# Lunch target for unit %(u)s: lunch lineage_%(u)s-userdebug\n\n"
+        "# Lunch target for unit %(u)s: lunch lineage_%(u)s-ap2a-userdebug\n\n"
         "# 64-bit primary + 32-bit secondary zygote: com.syu.* apps run in the 32-bit zygote.\n"
         "$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)\n"
         "$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)\n\n"
@@ -257,7 +257,7 @@ def main():
 # SPDX-License-Identifier: Apache-2.0
 #
 # Unit %(u)s, drafted by tools/unit/new-unit.py from %(fw)s. Fill in every TODO.
-# Selected by lunch lineage_%(u)s-userdebug. See units/README.md for every variable.
+# Selected by lunch lineage_%(u)s-ap2a-userdebug. See units/README.md for every variable.
 FYT_UNIT_STOCK_BUILD := %(build)s
 FYT_UNIT_FIRMWARE := %(fw)s
 FYT_UNIT_FIRMWARE_SHA256 := %(fwsha)s
@@ -294,7 +294,7 @@ FYT_UNIT_PRODUCT_MANUFACTURER := %(manu)s
             print("blobs in the template but not in this firmware (commented out; check them):\n  " + "\n  ".join(missing))
         print("next: fill in the TODOs in %s/BoardConfig.mk and system.prop, check goodix-ts.kl, then\n"
               "  device/fyt/ums512_1h10/extract-files.sh --unit %s %s\n"
-              "  lunch lineage_%s-userdebug" % (dunit, a.unit, system_img, a.unit))
+              "  lunch lineage_%s-ap2a-userdebug" % (dunit, a.unit, system_img, a.unit))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
