@@ -79,9 +79,36 @@ on property:sys.usb.config=carplay
 # FYT's patched PackageManagerService creates /data/data/<pkg>/lib -> the app's native lib folder in /fem.
 # The vendor cps.sh waits forever for /data/data/com.syu.carlink/lib before starting CarplayService
 # (docs:fyt-software/car-stack-runtime.md). Recreate the links the stock unit had (backup app-data.tgz:
-# com.syu.carlink/lib -> /fem/app/190000000_com.syu.carlink/lib/arm64,
 # com.syu.ms/lib -> /fem/app/190000000_com.syu.ms/lib/arm). The app folders exist once the first boot's
 # package scan has run, so this waits for boot_completed. "symlink" fails harmlessly if the link exists.
+#
+# com.syu.carlink/lib does NOT point at carlink's own folder on Android 14 (review R3 A3,
+# shims/libaaudio_l/README.md). cps.sh runs CarplayService with LD_LIBRARY_PATH=/data/data/com.syu.carlink/lib,
+# which on stock found carlink's Android 10 libaaudio_l.so; that copy cannot link on 14. Instead the link
+# points at /mnt/fyt_carlink_lib, which holds only the three libraries CarplayService links from carlink
+# (CarplayService -> libcps_7862 -> libcarplay_plugin_r14g -> libblinkAEC), each a read-only bind mount
+# of the file in /fem. libaaudio_l.so is not there, so the linker takes /system/lib64/libaaudio_l.so
+# (shims/libaaudio_l), which forwards to Android 14's libaaudio.so.
+# Why bind mounts, not a folder of symlinks: the 14 linker checks the REAL path of each library it loads
+# against the namespace (bionic linker.cpp load_library -> is_accessible). /fem is not a permitted path
+# of the system namespace (linkerconfig systemdefault.cc), and a symlink resolves to /fem; a bind mount's
+# path stays /mnt/fyt_carlink_lib/<lib>, which is in LD_LIBRARY_PATH.
+# Why /mnt and post-fs: /mnt is a fresh tmpfs each boot, shared into the default mount namespace
+# (init mount_namespace.cpp makes / MS_SHARED|MS_REC before the split), and post-fs runs before /data is
+# mounted. So the libraries are in place before cps.sh can see a link left on /data by an earlier boot.
+# Each bind target must exist as a file first ("write" creates it, 0600, with one byte; the mount covers it).
+on post-fs
+    mkdir /mnt/fyt_carlink_lib 0755 root root
+    write /mnt/fyt_carlink_lib/libcps_7862.so 0
+    mount none /fem/app/190000000_com.syu.carlink/lib/arm64/libcps_7862.so /mnt/fyt_carlink_lib/libcps_7862.so bind
+    write /mnt/fyt_carlink_lib/libcarplay_plugin_r14g.so 0
+    mount none /fem/app/190000000_com.syu.carlink/lib/arm64/libcarplay_plugin_r14g.so /mnt/fyt_carlink_lib/libcarplay_plugin_r14g.so bind
+    write /mnt/fyt_carlink_lib/libblinkAEC.so 0
+    mount none /fem/app/190000000_com.syu.carlink/lib/arm64/libblinkAEC.so /mnt/fyt_carlink_lib/libblinkAEC.so bind
+
+# "rm" first: builds before this change (and lineage-17.1 data) left the link pointing at /fem.
+# rm unlinks the link only, never the folder it points to.
 on property:sys.boot_completed=1
-    symlink /fem/app/190000000_com.syu.carlink/lib/arm64 /data/data/com.syu.carlink/lib
+    rm /data/data/com.syu.carlink/lib
+    symlink /mnt/fyt_carlink_lib /data/data/com.syu.carlink/lib
     symlink /fem/app/190000000_com.syu.ms/lib/arm /data/data/com.syu.ms/lib

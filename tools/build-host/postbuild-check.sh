@@ -262,6 +262,27 @@ fi
 # libopus: the CarPlay plugins link it from /system/lib64 (init-sepolicy review M5).
 if [ -f "$P/system/lib64/libopus.so" ]; then pass "libopus in /system/lib64"; else fail "libopus missing from /system/lib64 (add libopus to PRODUCT_PACKAGES)"; fi
 
+# Shims (common/shims/*/README.md, review R3).
+# libaaudio_l: CarPlay plugin's libaaudio_l.so; must forward to 14 libaaudio and export FYT's two additions.
+AL="$P/system/lib64/libaaudio_l.so"
+if [ -f "$AL" ]; then
+  readelf -d "$AL" 2>/dev/null | grep -q 'Shared library: \[libaaudio.so\]' && pass "libaaudio_l shim NEEDs libaaudio.so" || fail "libaaudio_l shim does not NEED libaaudio.so"
+  for s in AAudioStreamBuilder_setOutputPreset AAudioStream_setVolume; do
+    readelf --dyn-syms -W "$AL" 2>/dev/null | awk '$7 != "UND"' | grep -qw "$s" && pass "libaaudio_l exports $s" || fail "libaaudio_l does not export $s"
+  done
+else
+  fail "libaaudio_l.so missing from /system/lib64 (CarplayService cannot link)"
+fi
+grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'symlink /mnt/fyt_carlink_lib /data/data/com.syu.carlink/lib' \
+  && pass "init.fyt.rc points com.syu.carlink/lib at /mnt/fyt_carlink_lib" || fail "init.fyt.rc still links com.syu.carlink/lib elsewhere"
+# libfyt_libbase_shim: attached to libls_power_manager_native by blob_fixup (vendor repo must be re-extracted).
+for a in lib lib64; do
+  [ -f "$P/system/$a/libfyt_libbase_shim.so" ] && pass "$a/libfyt_libbase_shim.so installed" || fail "$a/libfyt_libbase_shim.so missing"
+  readelf -d "$P/system/$a/libls_power_manager_native.so" 2>/dev/null | grep -q 'Shared library: \[libfyt_libbase_shim.so\]' \
+    && pass "$a/libls_power_manager_native.so NEEDs libfyt_libbase_shim.so" \
+    || fail "$a/libls_power_manager_native.so does not NEED libfyt_libbase_shim.so (re-run extract-files.sh, regenerate the vendor repo)"
+done
+
 # 4. Split SELinux policy compiles the way init compiles it at boot (init-sepolicy review M1).
 VI=$VP/vendor.img
 mkdir -p "$W/vsel"

@@ -8,3 +8,11 @@
 /elable                      u:object_r:oemfs:s0
 /fem                         u:object_r:oemfs:s0
 /lsecfs                      u:object_r:oemfs:s0
+
+# CarPlay (init.fyt.rc "on post-fs", review R3 A3): tmpfs folder of read-only bind mounts of three carlink
+# libraries from /fem, put on CarplayService's LD_LIBRARY_PATH. A folder of shared libraries for a system
+# daemon, so system_lib_file like /system/lib64. The bind-mounted files keep their own /fem labels.
+# Permissive unit: init's mkdir/write/mounton here only log. Enforcing would need allow rules for init
+# (create/write on system_lib_file; mounton is allowed for init by private/domain.te:667, relabelto is
+# neverallowed by public/domain.te:503, so the label must be set at create time, which init's mkdir/write do).
+/mnt/fyt_carlink_lib(/.*)?   u:object_r:system_lib_file:s0

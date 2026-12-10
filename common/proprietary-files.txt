@@ -38,6 +38,10 @@ lib64/libjni_spectrum.so
 # FYT platform crypto / ACC power
 # liblscrypto: NEEDED by libsyu_jni, libls_power_manager_native, sqlwarn (reads /dev/block/by-name/fytdata, /sys/fytver).
 # libls_power_manager_native: System.loadLibrary from services.jar LsecPowerManagerServiceEx (ACC sleep/wake).
+# On 14 it also NEEDs libfyt_libbase_shim.so (blob_fixup in extract-files.sh, review R3 A4). The pin below is
+# the stock file; after the next extraction append the fixed-up sha1 ("|stock|fixed").
+# No LineageOS 21 code loads it yet: its JNI_OnLoad registers natives on FYT's
+# com.android.server.power.LsecPowerManagerServiceEx, which our P4 port does not have.
 lib/liblscrypto.so
 lib64/liblscrypto.so
 lib/libls_power_manager_native.so
@@ -54,6 +58,7 @@ bin/sqlfmserver
 
 # CarPlay / Android Auto (com.syu.carlink)
 # CarplayService (64-bit) NEEDS libcps_7862.so from /data/data/com.syu.carlink/lib (cps.sh sets LD_LIBRARY_PATH);
+# on 14 that link points at /mnt/fyt_carlink_lib (init.fyt.rc), and libaaudio_l.so comes from common/shims/libaaudio_l.
 # registers binder "CarplayServer". lmdnsd = Bonjour for wireless CarPlay (ilink.sh). libmfi = Apple MFi chip on /dev/i2c-2
 # (also NEEDED by sqlwarn). libusb + libmdnssd-client are NEEDED by carlink libcps_7862 / libcarplay_plugin_* (not stock AOSP).
 bin/CarplayService

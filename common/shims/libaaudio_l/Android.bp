@@ -1,0 +1,24 @@
+//
+// SPDX-FileCopyrightText: 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// /system/lib64/libaaudio_l.so: Android 14 stand-in for carlink's Android 10 libaaudio_l.so (R3 A3).
+// See README.md. 64-bit only: CarplayService and the carlink libraries are arm64.
+cc_library_shared {
+    name: "libaaudio_l",
+    srcs: ["aaudio_l_shim.cpp"],
+    compile_multilib: "64",
+    shared_libs: [
+        // The 17 public AAudio functions the CarPlay plugin imports resolve here.
+        "libaaudio",
+        // aaudio::AudioStream::setDuckAndMuteVolume(float) for AAudioStream_setVolume.
+        "libaaudio_internal",
+        "liblog",
+    ],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

@@ -1,0 +1,18 @@
+//
+// SPDX-FileCopyrightText: 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// /system/lib{,64}/libfyt_libbase_shim.so: Android 10 MappedFile::FromFd(int, ...) for FYT's
+// libls_power_manager_native.so (R3 A4). Both ABIs: the blob ships as lib/ and lib64/.
+// Attached with blob_fixup() in extract-files.sh (--add-needed). See README.md.
+cc_library_shared {
+    name: "libfyt_libbase_shim",
+    srcs: ["mapped_file_shim.cpp"],
+    compile_multilib: "both",
+    shared_libs: ["libbase"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}
