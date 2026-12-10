@@ -1,0 +1,78 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// -----------------------------------------------------------------------------
+// /system symlinks present in stock system.img (units/<unit>/proprietary-files.txt header;
+// docs:fyt-software/firmware-inventory.md). On system-as-root, /system/<x> is $(TARGET_OUT)/<x>.
+//   /system/socko, /system/odmko -> module mount points (ro.vendor.ko.mount.point=/mnt/vendor)
+//   /system/blink_config.ini, blink_ring.mp3, config.ini -> /oem/... (FYT blink BT stack config)
+//   /system/etc/ec.conf -> /oem/app/ec.conf (EasyConnection)
+// 17.1 made these with hand-written Make rules in Android.mk. Android 14 has the Soong module type
+// install_symlink (build/soong/etc/install_symlink.go), which installs a symlink with any target into the
+// partition of the module (system by default). fyt_system_symlinks (PRODUCT_PACKAGES in common.mk) pulls
+// them all in.
+// -----------------------------------------------------------------------------
+
+install_symlink {
+    name: "fyt_symlink_socko",
+    installed_location: "socko",
+    symlink_target: "/mnt/vendor/socko",
+}
+
+install_symlink {
+    name: "fyt_symlink_odmko",
+    installed_location: "odmko",
+    symlink_target: "/mnt/vendor/odmko",
+}
+
+install_symlink {
+    name: "fyt_symlink_blink_config_ini",
+    installed_location: "blink_config.ini",
+    symlink_target: "/oem/blink_config.ini",
+}
+
+install_symlink {
+    name: "fyt_symlink_blink_ring_mp3",
+    installed_location: "blink_ring.mp3",
+    symlink_target: "/oem/blink_ring.mp3",
+}
+
+install_symlink {
+    name: "fyt_symlink_config_ini",
+    installed_location: "config.ini",
+    symlink_target: "/oem/config.ini",
+}
+
+install_symlink {
+    name: "fyt_symlink_ec_conf",
+    installed_location: "etc/ec.conf",
+    symlink_target: "/oem/app/ec.conf",
+}
+
+phony {
+    name: "fyt_system_symlinks",
+    required: [
+        "fyt_symlink_blink_config_ini",
+        "fyt_symlink_blink_ring_mp3",
+        "fyt_symlink_config_ini",
+        "fyt_symlink_ec_conf",
+        "fyt_symlink_odmko",
+        "fyt_symlink_socko",
+    ],
+}
+
+// -----------------------------------------------------------------------------
+// FytSettingsLabelOverlay: static resource overlay on FYT's settings app (com.syu.settings) so the launcher
+// shows "FYT Settings" next to LineageOS's "Settings". Installed in /product/overlay (vendor is prebuilt).
+// Only installed when FYT_RENAME_FYT_SETTINGS=true (common.mk adds it to PRODUCT_PACKAGES).
+// -----------------------------------------------------------------------------
+runtime_resource_overlay {
+    name: "FytSettingsLabelOverlay",
+    manifest: "overlay-rro/fyt-settings-label/AndroidManifest.xml",
+    resource_dirs: ["overlay-rro/fyt-settings-label/res"],
+    sdk_version: "current",
+    product_specific: true,
+}

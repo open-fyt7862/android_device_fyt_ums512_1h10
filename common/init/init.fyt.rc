@@ -12,9 +12,9 @@
 #
 # Boot watchdog: FYT's own vendor "service bootwatcher" (init.syu.rc:6-7, 96-100) is used as is (kept ON
 # by decision). Its binary is labelled system_file in our system.img (bootwatcher_exec is vendor-declared),
-# so init computes no domain transition. In permissive mode lineage-17.1 init only LOGS that and starts the
+# so init computes no domain transition. In permissive mode init only LOGS that and starts the
 # service anyway as u:r:init:s0 (system/core/init/service.cpp ComputeContextFromExecutable: the error is
-# returned only if selinux_status_getenforce() > 0). The unit runs permissive (DTB androidboot.selinux=
+# returned only if the kernel enforces; same on lineage-17.1 and lineage-21.0). The unit runs permissive (DTB androidboot.selinux=
 # permissive). Re-review 2026-12-08 (init-sepolicy) found this; the extra fyt_bootwatcher service from
 # commit 4ed64c2 was dropped so only one watchdog runs.
 # Off switch (FYT's own): persist.sys.dis_btwatcher=true.

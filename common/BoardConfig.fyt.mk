@@ -9,14 +9,22 @@
 # Leave unset when using only the device fallback (fyt-oem.rc bind-mounts /fem on /oem).
 BOARD_FYT_OEM_LINK := true
 
-# P0b (system/sepolicy patch): add the FYT/Unisoc platform types as board platform
-# policy, so they reach plat_sepolicy.cil and mapping/29.0.cil without tripping
-# sepolicy_freeze_test or the 26.0/27.0/28.0 compat tests.
-BOARD_PLAT_PUBLIC_SEPOLICY_DIR  += system/sepolicy/fyt/public
-BOARD_PLAT_PRIVATE_SEPOLICY_DIR += system/sepolicy/fyt/private
+# P0b (system/sepolicy patch): the FYT/Unisoc platform types the stock vendor policy expects.
+# 17.1 added them through BOARD_PLAT_{PUBLIC,PRIVATE}_SEPOLICY_DIR. Those variables are obsolete on
+# Android 14 (hard error in build/make/core/config.mk: "Use SYSTEM_EXT_*_SEPOLICY_DIRS instead").
+# Only the variable names are ported here. How the types reach the 29.0 mapping on 14 (system_ext
+# mapping + compat files, or the platform policy itself) is decided by the P0b port in common/patches/;
+# if that port puts the types into system/sepolicy/public and private directly, drop these two lines.
+ifneq ($(wildcard system/sepolicy/fyt/public/*),)
+SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS  += system/sepolicy/fyt/public
+endif
+ifneq ($(wildcard system/sepolicy/fyt/private/*),)
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += system/sepolicy/fyt/private
+endif
 
-# Keep the stock vendor sepolicy (prebuilt vendor image, vendor plat_sepolicy_vers 29.0).
-BOARD_SEPOLICY_VERS := 29.0
+# The stock vendor policy is version 29.0 (prebuilt vendor, vendor/etc/selinux/plat_sepolicy_vers.txt).
+# 17.1 set BOARD_SEPOLICY_VERS := 29.0; on 14 it is read-only and equals PLATFORM_SEPOLICY_VERSION
+# (build/make/core/config.mk), so it is not set. The system side still ships mapping/29.0.cil.
 
 # Fallback only (device.mk), if P0 is not applied:
 # PRODUCT_COPY_FILES += \

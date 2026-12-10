@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-    Developer manifest for LineageOS lineage-17.1 (stock kernel 4.14). Copy it to .repo/local_manifests/ and
-    run repo sync. The device and vendor projects use the lineage-17.1 branch names so a developer can sync the
-    current integration; release builds must replace those two revisions with the exact commits in the parent
-    release manifest. Every Android patch input below is pinned to a full commit.
+    Developer manifest for LineageOS 21 (lineage-21.0, Android 14, stock kernel 4.14). Copy it to
+    .repo/local_manifests/ and run repo sync. The device and vendor projects use the lineage22-kernel4.14
+    branch names (the LineageOS 21 port; the LineageOS 17.1 tree stays on lineage-17.1) so a developer can sync
+    the current integration; release builds must replace those two revisions with the exact commits in the
+    parent release manifest. Every Android patch input below is pinned to a full commit.
+    LineageOS 21 needs prebuilts/vndk/v29 (in the default manifest, group pdk) for the v29 VNDK APEX, and
+    must NOT have a kernel/fyt/ums512_1h10 project (the stock prebuilt kernel is used only when that
+    directory is absent, vendor/lineage/build/tasks/kernel.mk).
 
     After syncing, apply the FYT patches: device/fyt/ums512_1h10/common/patches/apply.sh "$PWD"
     The patch inputs are pinned because the patches in common/patches/ were made against these commits.
@@ -18,9 +22,9 @@
 
   <!-- open-fyt7862 device and vendor trees. Branch tips are for development only. -->
   <project path="device/fyt/ums512_1h10" name="android_device_fyt_ums512_1h10" remote="fyt-open"
-           revision="lineage-17.1" />
+           revision="lineage22-kernel4.14" />
   <project path="vendor/fyt/ums512_1h10" name="android_vendor_fyt_ums512_1h10" remote="fyt-open"
-           revision="lineage-17.1" />
+           revision="lineage22-kernel4.14" />
 
   <!-- Android patch inputs (common/patches/): fixed revisions, never branch tips. -->
   <remove-project name="LineageOS/android_system_core" />

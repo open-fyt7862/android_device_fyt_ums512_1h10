@@ -12,6 +12,13 @@ LOCAL_PATH := device/fyt/ums512_1h10/common
 # Launched with Android 10 (vendor build.prop ro.product.first_api_level=29).
 PRODUCT_SHIPPING_API_LEVEL := 29
 
+# The stock vendor is VNDK 29 (ro.vndk.version=29). LineageOS 21 (ap2a) no longer builds a "current" VNDK
+# (RELEASE_DEPRECATE_VNDK=True), so ship the v29 snapshot as an APEX: media_system_ext.mk installs
+# vndk_apex_snapshot_package, which requires com.android.vndk.v<N> for each N listed here
+# (build/make/target/product/gsi/Android.mk). The APEX module is packages/modules/vndk/apex
+# com.android.vndk.v29 (system_ext_specific), built from prebuilts/vndk/v29 (in the LineageOS 21 manifest).
+PRODUCT_EXTRA_VNDK_VERSIONS := 29
+
 # Dynamic partitions, non-A/B, no retrofit (R07, LPD).
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 
@@ -22,7 +29,9 @@ include $(LOCAL_PATH)/fyt-unit.mk
 PRODUCT_AAPT_CONFIG := normal large
 PRODUCT_AAPT_PREF_CONFIG := $(FYT_UNIT_AAPT_PREF_CONFIG)
 
-# Overlays (minimal; FYT's own framework-res values are not ported yet).
+# Overlays (minimal; FYT's own framework-res values are not ported yet). Static overlays as on 17.1:
+# neither this tree nor vendor/lineage 21 sets PRODUCT_ENFORCE_RRO_TARGETS, so the values are compiled
+# into framework-res.apk / SettingsProvider.apk (tools/build-host/postbuild-check.sh reads them there).
 DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
 
@@ -113,7 +122,9 @@ endif
 # AOSP libraries the carried FYT blobs need that LineageOS does not install into /system by default.
 # DT_NEEDED closure of proprietary-files.txt against stock (the stock ELF dependency list): everything else
 # (libaudioclient, libmedia, libbinder, libgui, libhidlbase, libfmq, libcamera_client, libmediandk,
-# libcamera2ndk, libhardware_legacy, libstdc++ ...) is part of a normal 17.1 system.
+# libcamera2ndk, libhardware_legacy, libstdc++ ...) was part of a normal 17.1 system. On 14 some of these
+# are no longer installed into /system/lib (e.g. libmedia, libcamera_client); see README "LineageOS 21
+# port status" for the re-check that has to run on the first 14 system image.
 #   libtinyalsa (32-bit): NEEDED by /system/bin/blink (FYT BT stack, R09).
 PRODUCT_PACKAGES += \
     libtinyalsa \

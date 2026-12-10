@@ -4,6 +4,8 @@
 # Usage: bash tools/build-host/postbuild-check.sh [ota.zip]
 #   LINEAGE_TOP  source tree (default ~/android/lineage); FYT_UNIT  unit to check (default: from the build)
 # Prints PASS / FAIL / INFO per check and a summary. Changes nothing in the tree.
+# LineageOS 21 (Android 14) layout: system_ext is /system/system_ext (SE=$P/system/system_ext), target-files
+# are an extracted directory (no zip), mkbootimg lives in system/tools/mkbootimg.
 set -uo pipefail
 TOP=${LINEAGE_TOP:-$HOME/android/lineage}
 P=$TOP/out/target/product/ums512_1h10
@@ -15,6 +17,7 @@ UNIT=${FYT_UNIT:-}
 [ -n "$UNIT" ] || UNIT=$(sed -n 's/^ro\.product\.system\.name=lineage_//p' "$P/system/build.prop" 2>/dev/null)
 [ -d "$DT/units/$UNIT" ] || { echo "FAIL  unknown unit '$UNIT' (set FYT_UNIT or lunch first)"; exit 1; }
 echo "INFO  unit $UNIT"
+SE=$P/system/system_ext   # no system_ext partition: it is a directory of system.img
 VP=$TOP/vendor/fyt/ums512_1h10/units/$UNIT/prebuilt   # the unit's stock kernel, DTB, vendor.img (vendor repo)
 OTA=${1:-$P/fyt-lineage-ota.zip}
 W=$(mktemp -d)
@@ -48,17 +51,17 @@ info "metadata:"; unzip -p "$OTA" META-INF/com/android/metadata | sed 's/^/     
 
 # 2. boot.img: stock kernel and DTB, stock header values.
 unzip -o -q "$OTA" boot.img -d "$W"
-# 17.1 keeps the unpacker in system/core/mkbootimg (re-review init-sepolicy H1).
-python3 system/core/mkbootimg/unpack_bootimg.py --boot_img "$W/boot.img" --out "$W/u" > "$W/hdr" 2>&1
+# Android 14 keeps the unpacker in system/tools/mkbootimg (17.1: system/core/mkbootimg).
+python3 system/tools/mkbootimg/unpack_bootimg.py --boot_img "$W/boot.img" --out "$W/u" > "$W/hdr" 2>&1
 if [ ! -s "$W/u/kernel" ]; then
   fail "could not unpack boot.img:"; sed 's/^/        /' "$W/hdr"
 fi
 
 # Stock header values (BoardConfig.mk; R07). unpack_bootimg prints addresses as base + offset, base 0.
-# Format checked against the boot.img of the 2026-12-08 build (unpack_bootimg prints %#x).
-for want in 'boot image header version: 2' 'page size: 2048' 'kernel load address: 0x8000' \
-            'ramdisk load address: 0x5400000' 'second bootloader load address: 0xf00000' \
-            'kernel tags load address: 0x100' 'dtb address: 0x1371000'; do
+# Android 14 unpack_bootimg format_pretty_text: load addresses %#010x, dtb address %#018x (17.1 printed %#x).
+for want in 'boot image header version: 2' 'page size: 2048' 'kernel load address: 0x00008000' \
+            'ramdisk load address: 0x05400000' 'second bootloader load address: 0x00f00000' \
+            'kernel tags load address: 0x00000100' 'dtb address: 0x0000000001371000'; do
   grep -qx "$want" "$W/hdr" && pass "header: $want" || fail "header mismatch, expected '$want'"
 done
 cmp -s "$W/u/kernel" "$VP/kernel" && pass "boot kernel = stock prebuilt" || fail "boot kernel differs from prebuilt/kernel"
@@ -71,9 +74,14 @@ grep -q recovery_keep_fyt "$W/rd/fstab.ums512_1h10" 2>/dev/null && pass "ramdisk
 [ -f "$P/root/adb_keys" ] || [ -f "$P/system/adb_keys" ] && pass "adb_keys installed" || fail "adb_keys missing (no ADB after the wipe)"
 [ -f "$P/system/bin/bootwatcher" ] && pass "/system/bin/bootwatcher installed (vendor service starts it)" || fail "/system/bin/bootwatcher missing"
 grep -q 'persist.sys.dis_btwatcher' "$P/system/build.prop" && info "bootwatcher is DISABLED in this image (persist.sys.dis_btwatcher in build.prop)" || info "bootwatcher is ON (fires at ~341 s if boot does not complete)"
+# The device's labels are system_ext policy on 14 (SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS).
 for d in elable fem lsecfs; do
-  grep -qE "^/$d[[:space:]]" "$P/system/etc/selinux/plat_file_contexts" && pass "/$d labelled in plat_file_contexts" || fail "/$d has no file label"
+  grep -qhE "^/$d[[:space:]]" "$P/system/etc/selinux/plat_file_contexts" "$SE/etc/selinux/system_ext_file_contexts" 2>/dev/null \
+    && pass "/$d labelled in plat/system_ext file_contexts" || fail "/$d has no file label"
 done
+# VNDK 29 for the stock vendor: the v29 snapshot APEX (PRODUCT_EXTRA_VNDK_VERSIONS := 29).
+ls "$SE"/apex/com.android.vndk.v29* >/dev/null 2>&1 && pass "com.android.vndk.v29 APEX in /system/system_ext/apex" \
+  || fail "com.android.vndk.v29 APEX missing (stock vendor libraries will not link)"
 grep -q '^service.adb.tcp.port=5555' "$P/system/build.prop" && pass "Wi-Fi ADB port set" || fail "service.adb.tcp.port missing"
 grep -q '^ro.adb.secure=1' "$P/system/etc/prop.default" && pass "ro.adb.secure=1 (key auth on)" || fail "ro.adb.secure is not 1"
 grep -q 'init_fatal_reboot_target = "recovery"' system/core/init/reboot_utils.cpp && pass "P0c in source (fatal init -> recovery)" || fail "P0c not applied in system/core"
@@ -89,7 +97,7 @@ fi
 # Every carried FYT file must be in the image byte-for-byte as pinned in units/<unit>/proprietary-files.txt. This
 # catches an AOSP/LineageOS module replacing a blob at the same path (libusb, libfmjni) and files left
 # in out/ by an earlier build (2026-12-09: DeviceTest and an old libfmjni survived until installclean).
-TFS=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files-*/SYSTEM 2>/dev/null | head -1)
+TFS=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files*/SYSTEM 2>/dev/null | head -1)
 if [ -n "$TFS" ]; then
   bad=0; n=0
   while IFS= read -r line; do
@@ -149,7 +157,7 @@ for app in AudioFX Camera2; do
 done
 # Launcher: LineageOS's Trebuchet must be in the image (home app or Recents provider), and patch P11 must
 # keep FYT's /oem Launcher3 (same package name) from hiding it.
-{ [ -d "$P/product/priv-app/TrebuchetQuickStep" ] || [ -d "$P/system/product/priv-app/TrebuchetQuickStep" ]; } \
+{ [ -d "$P/product/priv-app/TrebuchetQuickStep" ] || [ -d "$SE/priv-app/TrebuchetQuickStep" ]; } \
   && pass "TrebuchetQuickStep installed (LineageOS launcher, Recents)" || fail "TrebuchetQuickStep missing from the image"
 grep -q '^ro.fyt.oem.skip_apps=Launcher3$' "$P/system/build.prop" \
   && pass "ro.fyt.oem.skip_apps=Launcher3 (FYT's /oem launcher not scanned)" || fail "ro.fyt.oem.skip_apps=Launcher3 missing from build.prop"
@@ -192,7 +200,7 @@ else
   pass "apps-disabled lists keep com.android.launcher3"
 fi
 # Wi-Fi seed: present, and 0600 root in the image's fs_config (it holds the password).
-FSC=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files-*/META/filesystem_config.txt 2>/dev/null | head -1)
+FSC=$(ls -td "$P"/obj/PACKAGING/target_files_intermediates/*-target_files*/META/filesystem_config.txt 2>/dev/null | head -1)
 if [ -f "$P/system/etc/fyt/WifiConfigStore.xml" ]; then
   pass "Wi-Fi seed installed"
   [ -f "$P/system/bin/fyt_wifi_seed.sh" ] && pass "fyt_wifi_seed.sh installed" || fail "fyt_wifi_seed.sh missing"
@@ -243,9 +251,13 @@ mkdir -p "$W/vsel"
 debugfs -R "rdump /etc/selinux $W/vsel" "$VI" >/dev/null 2>&1
 V=$W/vsel/selinux
 if [ -f "$V/vendor_sepolicy.cil" ]; then
-  prod=$(ls "$P"/product/etc/selinux/*.cil 2>/dev/null | tr '\n' ' ')
+  # Same file set init's split-policy compile uses on 14 (system/core/init/selinux.cpp): platform +
+  # its 29.0 mapping and compat file, system_ext and product policy with their 29.0 mappings, vendor.
+  plat_compat=$(ls "$P"/system/etc/selinux/mapping/29.0.compat.cil 2>/dev/null)
+  se=$(ls "$SE"/etc/selinux/system_ext_sepolicy.cil "$SE"/etc/selinux/mapping/29.0.cil "$SE"/etc/selinux/mapping/29.0.compat.cil 2>/dev/null | tr '\n' ' ')
+  prod=$(ls "$P"/product/etc/selinux/product_sepolicy.cil "$P"/product/etc/selinux/mapping/29.0.cil 2>/dev/null | tr '\n' ' ')
   if out/host/linux-x86/bin/secilc -m -M true -G -N -c 30 \
-      "$P/system/etc/selinux/plat_sepolicy.cil" "$P/system/etc/selinux/mapping/29.0.cil" \
+      "$P/system/etc/selinux/plat_sepolicy.cil" "$P/system/etc/selinux/mapping/29.0.cil" $plat_compat $se \
       "$V/plat_pub_versioned.cil" "$V/vendor_sepolicy.cil" $prod \
       -o /dev/null -f /dev/null > "$W/secilc.log" 2>&1; then
     pass "secilc: system + stock vendor policy compiles"

@@ -1,12 +1,11 @@
 #!/bin/bash
 #
-# Copyright (C) 2016 The CyanogenMod Project
-# Copyright (C) 2017-2020 The LineageOS Project
-#
+# SPDX-FileCopyrightText: 2016 The CyanogenMod Project
+# SPDX-FileCopyrightText: 2017-2024 The LineageOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
 # Writes vendor/fyt/ums512_1h10/units/<unit>/{ums512_1h10-vendor.mk,Android.mk,Android.bp,BoardConfigVendor.mk}
-# from units/<unit>/proprietary-files.txt (LineageOS 17.1 extract-utils).
+# from units/<unit>/proprietary-files.txt (LineageOS 21 extract-utils, tools/extract-utils).
 # usage: setup-makefiles.sh [--unit <name>]
 #
 
@@ -21,9 +20,10 @@ INITIAL_COPYRIGHT_YEAR=2026
 MY_DIR="${BASH_SOURCE%/*}"
 if [[ ! -d "${MY_DIR}" ]]; then MY_DIR="${PWD}"; fi
 
-LINEAGE_ROOT="${MY_DIR}"/../../..
+ANDROID_ROOT="${MY_DIR}/../../.."
 
-HELPER="${LINEAGE_ROOT}/vendor/lineage/build/tools/extract_utils.sh"
+# LineageOS 21 moved extract_utils.sh from vendor/lineage/build/tools/ to tools/extract-utils/.
+HELPER="${ANDROID_ROOT}/tools/extract-utils/extract_utils.sh"
 if [ ! -f "${HELPER}" ]; then
     echo "Unable to find helper script at ${HELPER}"
     exit 1
@@ -42,11 +42,11 @@ fyt_default_unit() {
 # Point extract_utils at vendor/fyt/ums512_1h10/units/<unit> instead of vendor/fyt/ums512_1h10.
 fyt_unit_outdir() {
     export OUTDIR="vendor/${VENDOR}/${DEVICE}/units/${UNIT}"
-    mkdir -p "${LINEAGE_ROOT}/${OUTDIR}"
-    export PRODUCTMK="${LINEAGE_ROOT}/${OUTDIR}/${DEVICE}-vendor.mk"
-    export ANDROIDBP="${LINEAGE_ROOT}/${OUTDIR}/Android.bp"
-    export ANDROIDMK="${LINEAGE_ROOT}/${OUTDIR}/Android.mk"
-    export BOARDMK="${LINEAGE_ROOT}/${OUTDIR}/BoardConfigVendor.mk"
+    mkdir -p "${ANDROID_ROOT}/${OUTDIR}"
+    export PRODUCTMK="${ANDROID_ROOT}/${OUTDIR}/${DEVICE}-vendor.mk"
+    export ANDROIDBP="${ANDROID_ROOT}/${OUTDIR}/Android.bp"
+    export ANDROIDMK="${ANDROID_ROOT}/${OUTDIR}/Android.mk"
+    export BOARDMK="${ANDROID_ROOT}/${OUTDIR}/BoardConfigVendor.mk"
 }
 UNIT=$(fyt_default_unit || true)  # empty with several units and no lunch: --unit decides
 [ "${1:-}" = "--unit" ] && UNIT="${2}"
@@ -54,14 +54,16 @@ LIST="${MY_DIR}/units/${UNIT}/proprietary-files.txt"
 [ -f "${LIST}" ] || { echo "no unit ${UNIT} (missing ${LIST})"; exit 1; }
 
 # Initialize the helper
-setup_vendor "${DEVICE}" "${VENDOR}" "${LINEAGE_ROOT}"
+setup_vendor "${DEVICE}" "${VENDOR}" "${ANDROID_ROOT}"
 fyt_unit_outdir
 
 # Warning headers and guards
 write_headers
 
-# true = treble-compatible paths (system blobs go to $(TARGET_COPY_OUT_SYSTEM))
-write_makefiles "${LIST}" true
+# Paths without a partition prefix (bin/..., lib/...) go to $(TARGET_COPY_OUT_SYSTEM) (21: the second
+# "treble" argument of 17.1 is gone). ELF files stay PRODUCT_COPY_FILES because TARGET_ENABLE_CHECKELF is
+# not set; BoardConfigCommon.mk allows that with BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES.
+write_makefiles "${LIST}"
 
 # Finish
 write_footers

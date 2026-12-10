@@ -1,7 +1,7 @@
 # units/: one folder per head unit
 
 Everything that differs between FYT 6315 head units lives here. The rest of the device tree is shared. The build
-uses the unit named by the lunch target (`lunch lineage_<unit>-userdebug`; `common/fyt-unit.mk` strips the
+uses the unit named by the lunch target (`lunch lineage_<unit>-ap2a-userdebug`; `common/fyt-unit.mk` strips the
 `lineage_` prefix), and that unit's stock binaries in `vendor/fyt/ums512_1h10/units/<unit>/` (vendor repo).
 
 | File | What it holds |
@@ -47,5 +47,5 @@ device/fyt/ums512_1h10/extract-files.sh --unit <brand_model> vendor/fyt/ums512_1
 device/fyt/ums512_1h10/tools/unit/check-unit.py <brand_model>
 # Before a build or promotion, after fetching the large images:
 device/fyt/ums512_1h10/tools/unit/check-unit.py --require-images <brand_model>
-lunch lineage_<brand_model>-userdebug
+lunch lineage_<brand_model>-ap2a-userdebug
 ```
