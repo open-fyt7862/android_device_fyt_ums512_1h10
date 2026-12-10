@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
     Developer manifest for LineageOS 21 (lineage-21.0, Android 14, stock kernel 4.14). Copy it to
-    .repo/local_manifests/ and run repo sync. The device and vendor projects use the lineage22-kernel4.14
+    .repo/local_manifests/ and run repo sync. The device and vendor projects use the lineage-21-kernel4.14
     branch names (the LineageOS 21 port; the LineageOS 17.1 tree stays on lineage-17.1) so a developer can sync
     the current integration; release builds must replace those two revisions with the exact commits in the
     parent release manifest. Every Android patch input below is pinned to a full commit.
@@ -22,9 +22,9 @@
 
   <!-- open-fyt7862 device and vendor trees. Branch tips are for development only. -->
   <project path="device/fyt/ums512_1h10" name="android_device_fyt_ums512_1h10" remote="fyt-open"
-           revision="lineage22-kernel4.14" />
+           revision="lineage-21-kernel4.14" />
   <project path="vendor/fyt/ums512_1h10" name="android_vendor_fyt_ums512_1h10" remote="fyt-open"
-           revision="lineage22-kernel4.14" />
+           revision="lineage-21-kernel4.14" />
 
   <!-- Android patch inputs (common/patches/): fixed revisions, never branch tips.
        Pinned to the lineage-21.0 commits the patches were ported against (2026-12-09). -->

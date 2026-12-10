@@ -78,7 +78,7 @@ You need a LineageOS 21 build environment (Linux, about 300 GB free disk, 16 GB+
 build guides for the host setup.
 
 1. **Get the source** with [`manifests/local_manifest.xml`](manifests/local_manifest.xml) as
-   `.repo/local_manifests/fyt.xml`. It adds the device and vendor repos at the `lineage22-kernel4.14` branch (for
+   `.repo/local_manifests/fyt.xml`. It adds the device and vendor repos at the `lineage-21-kernel4.14` branch (for
    development; a release uses exact commits), pins `system/core`, `system/sepolicy` and `frameworks/base` to the
    commits the patches were made against, and drops FMRadio (its `libfmjni` collides with FYT's).
 
