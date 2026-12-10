@@ -9,11 +9,14 @@ BOARD_ROOT_EXTRA_FOLDERS += fem elable lsecfs
 # Leave unset when using only the device fallback (fyt-oem.rc bind-mounts /fem on /oem).
 BOARD_FYT_OEM_LINK := true
 
-# P0b (system/sepolicy patch): add the FYT/Unisoc platform types as board platform
-# policy, so they reach plat_sepolicy.cil and mapping/29.0.cil without tripping
-# sepolicy_freeze_test or the 26.0/27.0/28.0 compat tests.
-BOARD_PLAT_PUBLIC_SEPOLICY_DIR  += system/sepolicy/fyt/public
-BOARD_PLAT_PRIVATE_SEPOLICY_DIR += system/sepolicy/fyt/private
+# P0b (system/sepolicy patch): add the FYT/Unisoc platform types as system_ext policy.
+# They reach system_ext_sepolicy.cil, and fyt/private/compat/29.0/29.0.cil reaches
+# system_ext/etc/selinux/mapping/29.0.cil, without touching the plat policy (so
+# sepolicy_freeze_test stays green). Android 14 rejects the old
+# BOARD_PLAT_{PUBLIC,PRIVATE}_SEPOLICY_DIR names (KATI_obsolete_var in build/make
+# core/config.mk); the same rename applies to every other user of them in the device tree.
+SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS  += system/sepolicy/fyt/public
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += system/sepolicy/fyt/private
 
 # Keep the stock vendor sepolicy (prebuilt vendor image, vendor plat_sepolicy_vers 29.0).
 BOARD_SEPOLICY_VERS := 29.0
