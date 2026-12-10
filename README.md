@@ -1,8 +1,10 @@
 # android_device_fyt_ums512_1h10
 
-LineageOS 17.1 (Android 10) device tree for FYT 6315 head units with a Unisoc **UIS7862** SoC (UMS512 / T618),
+LineageOS 21 (Android 14) device tree for FYT 6315 head units with a Unisoc **UIS7862** SoC (UMS512 / T618),
 board `ums512_1h10`. It runs on the stock FYT kernel (4.14.133) and keeps FYT's car apps, so the MCU link,
-steering-wheel keys, radio and reverse camera keep working.
+steering-wheel keys, radio and reverse camera keep working. This branch is the LineageOS 21 port and is not
+built yet (see [LineageOS 21 port status](#lineageos-21-port-status)); the working LineageOS 17.1 tree is on the
+`lineage-17.1` branch.
 
 Developed and tested on a **Joying JY-TQ160N4G-1** with stock FYT build **35420** (August 2023). Other FYT 6315
 units with the same board may work, but that isn't tested. Community project, not affiliated with Joying, FYT or
@@ -12,7 +14,7 @@ Unisoc. Part of [open-fyt7862](https://github.com/open-fyt7862); hardware notes 
 > **Use at your own risk.** Flashing replaces the system on a unit that is wired into your car. Read
 > [Flashing](#flashing) and keep a way back to stock before you start.
 
-## Status (build 4, 2026-12-09)
+## Status (LineageOS 17.1 build 4, 2026-12-09)
 
 | Works | Not working yet |
 |---|---|
@@ -21,6 +23,47 @@ Unisoc. Part of [open-fyt7862](https://github.com/open-fyt7862); hardware notes 
 | Reverse camera (starts at boot through FYT's `nativecamera`) | |
 | Wired Android Auto, wired CarPlay (onboard MFi chip) | |
 | USB sticks and hub, Wi-Fi | |
+
+## LineageOS 21 port status
+
+This branch is a desk port to LineageOS 21 (Android 14, release `ap2a`). **It has not been built or booted.**
+Every change was checked against the lineage-21.0 sources only. The framework patches in `common/patches/` are
+ported separately.
+
+What changed from 17.1:
+
+| Area | Change |
+|---|---|
+| Lunch | `lunch lineage_<unit>-ap2a-userdebug` (Android 14 lunch is product-release-variant; `breakfast <unit>` also works) |
+| Boot image | `BOARD_BOOT_HEADER_VERSION := 2` (the 17.1 name `BOARD_BOOTIMG_HEADER_VERSION` is gone); same stock offsets, gzip ramdisk, stock DTB in the header, stock dtbo |
+| Kernel | Stock prebuilt kernel through LineageOS's kernel recipe: used because `kernel/fyt/ums512_1h10` does not exist (`vendor/lineage/build/tasks/kernel.mk`); `TARGET_KERNEL_VERSION := 4.14` |
+| VNDK | `ap2a` deprecates VNDK (`RELEASE_DEPRECATE_VNDK`), so no "current" VNDK is built. `PRODUCT_EXTRA_VNDK_VERSIONS := 29` installs the `com.android.vndk.v29` APEX from `prebuilts/vndk/v29` into `/system/system_ext/apex` for the stock vendor |
+| 32-bit | Kept: `core_64_bit.mk` still ships `init.zygote64_32.rc` and sets `ro.zygote=zygote64_32` (the stock vendor already sets it) |
+| system_ext | No partition; it is `/system/system_ext` inside `system.img` |
+| SELinux | `BOARD_PLAT_*_SEPOLICY_DIR` are obsolete: device policy goes to `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS`; `BOARD_SEPOLICY_VERS` can no longer be set (the system side still ships `mapping/29.0.cil`) |
+| Blobs | FYT ELF files stay in `PRODUCT_COPY_FILES` (byte-identical) with `BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true` |
+| extract-utils | Scripts use `tools/extract-utils/extract_utils.sh`; vendor makefiles regenerated in the 21 format |
+| Soong | `/system` symlinks are `install_symlink` modules and the "FYT Settings" overlay is a `runtime_resource_overlay` (`common/Android.bp`) |
+| OTA | `releasetools.py` imports `FileImage` from `images` (moved there on 14); `build.sh` re-makes the OTA from the extracted target-files directory with the host `ota_from_target_files` |
+| Checks | `postbuild-check.sh`: new unpack_bootimg path and address format, system_ext paths, VNDK APEX check, the 14 split-policy file set |
+
+Not tested, or expected to need work on the first build:
+
+- **VINTF:** LineageOS 21 ships framework compatibility matrices from level 5 only (the level-4 "Q" matrix was
+  removed upstream). The stock vendor manifest says target-level 4. The OTA's VINTF check is skipped for a
+  prebuilt vendor; whether anything at runtime refuses a level-4 vendor is unknown.
+- **FYT SELinux types (P0b):** on 14 init only loads `/system_ext/etc/selinux/mapping/29.0.cil` if it exists,
+  and the build makes the system_ext mapping for the current platform version only. How the FYT types reach the
+  29.0 mapping is part of the P0b port.
+- **Libraries the FYT blobs need:** some libraries that 17.1 installed in `/system/lib` may be missing or have
+  changed ABI on 14 (for example `libmedia`, `libcamera_client`). Re-run the DT_NEEDED check against the first
+  14 system image.
+- `FytRemovedApps` (an app module with no APK, used only to override LineageOS apps) may be rejected by the 14
+  app prebuilt rules.
+- `RKUpdateService` is now imported with `preprocessed: true`, so Soong checks its alignment; add
+  `;SKIPAPKCHECKS` to its line in `proprietary-files.txt` if the check fails.
+- Anything FYT's recovery or update-binary does with an Android 14 OTA (same edify functions as 17.1, plus a
+  `recovery.img` entry that is not written).
 
 ## Repos
 
@@ -31,16 +74,16 @@ Unisoc. Part of [open-fyt7862](https://github.com/open-fyt7862); hardware notes 
 
 ## Building
 
-You need a LineageOS 17.1 build environment (Linux, about 300 GB free disk, 16 GB+ RAM). See LineageOS's
+You need a LineageOS 21 build environment (Linux, about 300 GB free disk, 16 GB+ RAM). See LineageOS's
 build guides for the host setup.
 
 1. **Get the source** with [`manifests/local_manifest.xml`](manifests/local_manifest.xml) as
-   `.repo/local_manifests/fyt.xml`. It adds the device and vendor repos at the `lineage-17.1` branch (for
+   `.repo/local_manifests/fyt.xml`. It adds the device and vendor repos at the `lineage22-kernel4.14` branch (for
    development; a release uses exact commits), pins `system/core`, `system/sepolicy` and `frameworks/base` to the
    commits the patches were made against, and drops FMRadio (its `libfmjni` collides with FYT's).
 
    ```bash
-   repo init -u https://github.com/LineageOS/android.git -b lineage-17.1
+   repo init -u https://github.com/LineageOS/android.git -b lineage-21.0 --git-lfs
    repo sync -c -j8
    ```
 
@@ -75,7 +118,7 @@ build guides for the host setup.
 
    ```bash
    source build/envsetup.sh
-   lunch lineage_joying_jy_tq160n4g_1-userdebug   # lineage_<unit>-userdebug, one per folder in units/
+   lunch lineage_joying_jy_tq160n4g_1-ap2a-userdebug   # lineage_<unit>-ap2a-userdebug, one per folder in units/
    mka bacon
    ```
 
@@ -184,7 +227,7 @@ the shared blob list to your firmware, and drafts the unit's `BoardConfig.mk`, `
    unit's `ro.fyt.*`, `sys.fyt.*` and `persist.fyt.*` values). Check `goodix-ts.kl` with `getevent -lt`.
 2. `device/fyt/ums512_1h10/extract-files.sh --unit <brand_model> vendor/fyt/ums512_1h10/units/<brand_model>/prebuilt/system.img`
 3. `device/fyt/ums512_1h10/tools/unit/check-unit.py <brand_model>`
-4. Build with `lunch lineage_<brand_model>-userdebug`. `tools/build-host/postbuild-check.sh` must pass.
+4. Build with `lunch lineage_<brand_model>-ap2a-userdebug`. `tools/build-host/postbuild-check.sh` must pass.
 
 Blobs listed in the template but missing from your firmware are commented out in your unit's list and reported.
 Look at each one before you build.

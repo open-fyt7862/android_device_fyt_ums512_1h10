@@ -1,5 +1,5 @@
 # proprietary-files.system.txt -- DRAFT (generated offline from stock build 35420 system.img)
-# Device: Joying JY-TQ160N4G-1 / FYT 6315 / Unisoc UMS512 (ums512_1h10), LineageOS 17.1 system replacement.
+# Device: Joying JY-TQ160N4G-1 / FYT 6315 / Unisoc UMS512 (ums512_1h10), LineageOS system replacement (17.1 and 21).
 # Format: LineageOS extract-utils, paths relative to /system, "|sha1" pins the stock blob.
 # Vendor, /oem (FYT apps), socko and kernel are kept as stock images and are NOT listed here.
 # Every entry was checked for DT_NEEDED: all non-AOSP dependencies are themselves listed; remaining deps are
@@ -143,7 +143,7 @@ media/updateanimation.zip|5396978f65bc6ecd741f97f5544ac98c99f58cd2
 # DeviceTest = factory test (calculator code), RKUpdateService = FYT/Rockchip-derived update service (running live as uid 1000).
 # Both platform-signed (testkey), sharedUserId android.uid.system. Only keep if the stock USB-stick update path is wanted.
 # RKUpdateService is in /system/app (not priv-app), so the privapp allowlist check does not apply to it.
-# APKs must be packaged modules ("-" prefix): Android 10 rejects .apk files in PRODUCT_COPY_FILES.
+# APKs must be packaged modules ("-" prefix): Android 10 and 14 reject .apk files in PRODUCT_COPY_FILES.
 # PRESIGNED keeps FYT's testkey platform signature (= the LineageOS test-keys platform key).
 # DeviceTest REMOVED (review 2026-12-08 init-sepolicy C1): it is a priv-app that requests privileged
 # permissions with no privapp-permissions allowlist, and LineageOS sets

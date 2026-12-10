@@ -147,7 +147,7 @@ media/updateanimation.zip
 # DeviceTest = factory test (calculator code), RKUpdateService = FYT/Rockchip-derived update service (running live as uid 1000).
 # Both platform-signed (testkey), sharedUserId android.uid.system. Only keep if the stock USB-stick update path is wanted.
 # RKUpdateService is in /system/app (not priv-app), so the privapp allowlist check does not apply to it.
-# APKs must be packaged modules ("-" prefix): Android 10 rejects .apk files in PRODUCT_COPY_FILES.
+# APKs must be packaged modules ("-" prefix): Android 10 and 14 reject .apk files in PRODUCT_COPY_FILES.
 # PRESIGNED keeps FYT's testkey platform signature (= the LineageOS test-keys platform key).
 # DeviceTest REMOVED (review 2026-12-08 init-sepolicy C1): it is a priv-app that requests privileged
 # permissions with no privapp-permissions allowlist, and LineageOS sets
