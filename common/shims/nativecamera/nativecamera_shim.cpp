@@ -28,6 +28,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/auxv.h>
 
 #include <memory>
@@ -477,6 +478,67 @@ status_t shim_SurfaceComposerClient_getDisplayInfo(const sp<IBinder>& display,
     ALOGI("getDisplayInfo: %ux%u orientation %u density %.2f fps %.1f", info->w, info->h,
           info->orientation, info->density, info->fps);
     return NO_ERROR;
+}
+
+// ---- android::LayerMetadata (Android 10 name of android::gui::LayerMetadata) -------------------
+//
+// nativecamera builds the createSurface metadata argument itself: a 48-byte stack temporary
+// (sp+0xbb0), constructed with the imported android::LayerMetadata::LayerMetadata() and destroyed
+// by its own inline destructor, which stores &vtable[2] (vtable taken from the GOT, a GLOB_DAT
+// relocation, no COPY relocation) into the object and then destroys the map at +8 inline. It
+// makes no virtual call on the object. On 14 the class moved to android::gui with the same
+// members, so the shim constructs a real android::gui::LayerMetadata in the temporary; the
+// createSurface shim then receives a real 14 object. See README.md.
+
+using GuiLayerMetadata = android::gui::LayerMetadata;
+
+// Android 10 layout (from nativecamera: 48-byte stack slot, map at +8, libc++ __hash_table with its
+// first node at +0x10 of the map) == Android 14 layout. If any of these fails, don't build: the
+// constructor below and the createSurface shim would then need a conversion.
+static_assert(sizeof(GuiLayerMetadata) == 48, "gui::LayerMetadata size differs from Android 10's");
+static_assert(alignof(GuiLayerMetadata) == 8, "gui::LayerMetadata alignment differs from Android 10's");
+static_assert(sizeof(std::unordered_map<uint32_t, std::vector<uint8_t>>) == 40,
+              "libc++ unordered_map size differs from Android 10's");
+
+namespace {
+// vtable slots of android::gui::LayerMetadata on 14: offset-to-top, typeinfo, D1, D0,
+// writeToParcel, readFromParcel, getStability (Parcelable added getStability after Android 10,
+// whose LayerMetadata vtable had 6). The exported object is sized for 14's 7.
+constexpr size_t kGuiLayerMetadataVtableSlots = 7;
+}  // namespace
+
+// vtable for android::LayerMetadata. nativecamera only takes its address (GOT) and writes
+// &vtable[2] into an object it is destroying; nothing calls through it. Filled at load time with a
+// copy of libgui's android::gui::LayerMetadata vtable, so an object carrying it is still a valid
+// 14 LayerMetadata.
+// Writable data (filled below), STT_OBJECT, 56 bytes. nativecamera has no COPY relocation for it,
+// so its size is not fixed by the executable.
+extern "C" __attribute__((used, visibility("default"))) void*
+        shim_q_LayerMetadata_vtable[kGuiLayerMetadataVtableSlots] __asm__("_ZTVN7android13LayerMetadataE") = {};
+
+namespace {
+// Runs when the preloaded shim is initialised: after libgui (a dependency of the shim), before
+// nativecamera's own code.
+__attribute__((constructor)) void fillQLayerMetadataVtable() {
+    const void* vtable = dlsym(RTLD_DEFAULT, "_ZTVN7android3gui13LayerMetadataE");
+    if (vtable == nullptr) {
+        // Not exported: read the vtable from a real object (vptr is &vtable[2]).
+        GuiLayerMetadata probe;
+        vtable = static_cast<const char*>(vptrOf(&probe)) - kVtableAddressPoint;
+    }
+    memcpy(shim_q_LayerMetadata_vtable, vtable, sizeof(shim_q_LayerMetadata_vtable));
+}
+}  // namespace
+
+// android::LayerMetadata::LayerMetadata()    [Android 10; android::gui::LayerMetadata on 14]
+SHIM_EXPORT void shim_LayerMetadata_C1(void* self) __asm__("_ZN7android13LayerMetadataC1Ev");
+void shim_LayerMetadata_C1(void* self) {
+    new (self) GuiLayerMetadata();
+}
+
+SHIM_EXPORT void shim_LayerMetadata_C2(void* self) __asm__("_ZN7android13LayerMetadataC2Ev");
+void shim_LayerMetadata_C2(void* self) {
+    new (self) GuiLayerMetadata();
 }
 
 // ---- SurfaceControl ---------------------------------------------------------------------------

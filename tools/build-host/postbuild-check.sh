@@ -157,7 +157,8 @@ grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'host_dev' &
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -A2 'init.svc.vendor.camera-provider-2-4=running' | grep -q 'start fyt_nativecamera$' \
   && pass "init.fyt.rc starts fyt_nativecamera after the camera provider" || fail "init.fyt.rc does not start fyt_nativecamera"
 [ -x "$P/system/bin/nativecamera" ] && pass "system/bin/nativecamera installed" || fail "system/bin/nativecamera missing"
-# Shim: installed, preloaded by the service, exports the 17 names (13 nativecamera imports + 4 Transaction ctors).
+# Shim: installed, preloaded by the service, exports the 20 names (15 nativecamera imports incl. the
+# android::LayerMetadata ctor + vtable, 4 Transaction ctors, LayerMetadata C2).
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -A7 '^service fyt_nativecamera /system/bin/nativecamera' \
   | grep -q 'setenv LD_PRELOAD /system/lib64/libnativecamera_shim.so' \
   && pass "fyt_nativecamera preloads libnativecamera_shim.so" || fail "fyt_nativecamera does not preload the shim"
@@ -168,8 +169,8 @@ elif [ -z "$NM" ]; then
   info "libnativecamera_shim.so installed; no llvm-nm found to check its exports"
 else
   n=$("$NM" -D --defined-only "$P/system/lib64/libnativecamera_shim.so" | awk '{print $3}' | grep -c -x -E \
-    '_ZN7android21SurfaceComposerClient(C1Ev|7disposeEv|13createSurfaceERKNS_7String8EjjijPNS_14SurfaceControlENS_13LayerMetadataE|14getDisplayInfoERKNS_2spINS_7IBinderEEEPNS_11DisplayInfoE|23getInternalDisplayTokenEv)|_ZNK7android21SurfaceComposerClient9initCheckEv|_ZNK7android14SurfaceControl10getSurfaceEv|_ZN7android21SurfaceComposerClient11Transaction(11setPositionERKNS_2spINS_14SurfaceControlEEEff|4showERKNS_2spINS_14SurfaceControlEEE|5applyEb|7setCropERKNS_2spINS_14SurfaceControlEEERKNS_4RectE|7setSizeERKNS_2spINS_14SurfaceControlEEEjj|8setLayerERKNS_2spINS_14SurfaceControlEEEi|C1Ev|C2Ev|C1ERKS1_|C2ERKS1_)')
-  [ "$n" -eq 17 ] && pass "libnativecamera_shim.so exports all 17 names" || fail "libnativecamera_shim.so exports $n of 17 names"
+    '_ZN7android21SurfaceComposerClient(C1Ev|7disposeEv|13createSurfaceERKNS_7String8EjjijPNS_14SurfaceControlENS_13LayerMetadataE|14getDisplayInfoERKNS_2spINS_7IBinderEEEPNS_11DisplayInfoE|23getInternalDisplayTokenEv)|_ZNK7android21SurfaceComposerClient9initCheckEv|_ZNK7android14SurfaceControl10getSurfaceEv|_ZN7android21SurfaceComposerClient11Transaction(11setPositionERKNS_2spINS_14SurfaceControlEEEff|4showERKNS_2spINS_14SurfaceControlEEE|5applyEb|7setCropERKNS_2spINS_14SurfaceControlEEERKNS_4RectE|7setSizeERKNS_2spINS_14SurfaceControlEEEjj|8setLayerERKNS_2spINS_14SurfaceControlEEEi|C1Ev|C2Ev|C1ERKS1_|C2ERKS1_)|_ZN7android13LayerMetadataC[12]Ev|_ZTVN7android13LayerMetadataE')
+  [ "$n" -eq 20 ] && pass "libnativecamera_shim.so exports all 20 names" || fail "libnativecamera_shim.so exports $n of 20 names"
 fi
 # P4: ACC power patch in source, adb gadget bind off, POWER key does nothing.
 grep -q 'suspendOverrideActive' frameworks/base/services/core/java/com/android/server/power/LsecPower.java 2>/dev/null \
