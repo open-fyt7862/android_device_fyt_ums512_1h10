@@ -45,18 +45,34 @@ on property:sys.boot_completed=1
     start fyt_firstboot
 
 # Reverse camera: start FYT's nativecamera ("lsec fast Backcar") once the camera HAL is up, as stock does
-# early in boot. The service itself (disabled, oneshot, root) is defined in the vendor init.syu.rc; stock
-# started it from its system init.rc "on post-fs", which LineageOS's init.rc replaced. In about 1 s it
-# detects the video chip and sets sys.fyt.front_video_ic=TP2850 and sys.fyt.cvbs.{width,trim_width,
-# scaler_trim.w}=960, writes its TP2850 table, then exits ("Apk Control BackCar").
+# early in boot. Stock defines "service nativecamera" (disabled, oneshot, root) in the vendor init.syu.rc
+# and started it from its system init.rc "on post-fs", which LineageOS's init.rc replaced.
+# Android 14: the Android 10 binary needs libgui calls that 14 removed or changed, so it runs with the
+# shim libnativecamera_shim.so preloaded (common/shims/nativecamera/README.md). The vendor service can't
+# be given LD_PRELOAD: init refuses an "override" from /system of a /vendor service ("across the treble
+# boundary", system/core/init/service_parser.cpp). So this is a second service, same binary and settings
+# as the vendor one, plus the preload. The binary still gets the vendor's nativecamera SELinux domain
+# (file label). LD_PRELOAD survives that domain change only because the kernel runs permissive; under
+# enforcing, init would need "allow init nativecamera:process noatsecure".
+service fyt_nativecamera /system/bin/nativecamera
+    class core
+    user root
+    group root
+    oneshot
+    disabled
+    setenv LD_PRELOAD /system/lib64/libnativecamera_shim.so
+
+# In about 1 s nativecamera detects the video chip and sets sys.fyt.front_video_ic=TP2850 and
+# sys.fyt.cvbs.{width,trim_width,scaler_trim.w}=960, writes its TP2850 table, then exits ("Apk Control BackCar").
 # Without it: Android expects 720-wide frames and DCAM drops every 960-wide frame (black reverse view), and
 # com.syu.us picks the TW9992 picture centres (dark picture). Proven by hand on build 3.
 #.
 # Trigger: our camera provider starts at ~6.8 s (class hal), not post-fs as on stock; nativecamera is a
 # HIDL camera client, so wait for it. com.syu.us starts after ams_ready (~13.7 s). If the provider
 # restarts, nativecamera runs again; it only rewrites the same props and table.
+# Do not "start nativecamera" (the vendor service): without the shim it fails to link on Android 14.
 on property:init.svc.vendor.camera-provider-2-4=running
-    start nativecamera
+    start fyt_nativecamera
 
 # Wired CarPlay: IPv6 policy rules for usb0 (rootdir/bin/fyt_usb0_route.sh). Without them the unit can't
 # reply on the NCM link and CarPlay hangs after "verification approved".

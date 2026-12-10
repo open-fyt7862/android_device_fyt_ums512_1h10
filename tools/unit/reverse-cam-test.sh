@@ -7,11 +7,14 @@
 #   steps, in order (car NOT in reverse unless the step says so):
 #     pre      root, raise the log buffer, stop chatty dropping camera logs, record sysfs state
 #     reverse  run WHILE IN REVERSE: wait 12 s, then capture        (baseline, expect black)
-#     ncam     out of reverse: `start nativecamera`, wait up to 20 s for it to exit, capture
+#     ncam     out of reverse: `start $SVC`, wait up to 20 s for it to exit, capture
 #     reverse  in reverse again: capture                            (the test)
 #     post     restore the log prune list
 # Each step has its own time limit; nothing waits on the unit for more than 30 s.
 set -uo pipefail
+# init service that runs nativecamera: fyt_nativecamera on LineageOS 21 (libgui shim preloaded, init.fyt.rc),
+# nativecamera (the stock vendor service) on 17.1. Override with SVC=...
+SVC=${SVC:-fyt_nativecamera}
 U=${1:?unit host:port}; OUT=${2:?out dir}; STEP=${3:?step}
 mkdir -p "$OUT"
 a() { timeout 30 adb -s "$U" shell "$@" 2>&1; }
@@ -22,7 +25,7 @@ sysfs() {
   a 'for f in fyt_car_reverse video_signal video_ntsc_pal fyt_video_err back_video_ic back0_video_ic \
              front_video_ic ori_display_resolution backcar_mirror; do
        printf "%s=" $f; cat /sys/lsecdcamctl/$f 2>&1 | head -c 200; echo; done
-     getprop | grep -E "cvbs|car.reverse|init.svc.nativecamera|init.svc.vendor.camera"' > "$1/sysfs-props.txt"
+     getprop | grep -E "cvbs|car.reverse|init.svc.nativecamera|init.svc.fyt_nativecamera|init.svc.vendor.camera"' > "$1/sysfs-props.txt"
 }
 
 capture() {
@@ -54,18 +57,23 @@ case "$STEP" in
     ;;
   ncam)
     a 'logcat -c'
-    # The service is defined (disabled, oneshot) in the stock /vendor/etc/init/hw/init.syu.rc.
-    a 'start nativecamera'; sleep 1
-    s=$(a 'getprop init.svc.nativecamera' | tr -d '\r')
+    # 17.1: the service is defined (disabled, oneshot) in the stock /vendor/etc/init/hw/init.syu.rc.
+    # 21: fyt_nativecamera in /system/etc/init/init.fyt.rc (same binary, LD_PRELOAD of the libgui shim).
+    a "start $SVC"; sleep 1
+    s=$(a "getprop init.svc.$SVC" | tr -d '\r')
     if [ -z "$s" ]; then
       echo "init did not know the service: running the binary directly (20 s limit)"
-      a 'timeout 20 /system/bin/nativecamera; echo "exit=$?"'
+      if [ "$SVC" = fyt_nativecamera ]; then
+        a 'LD_PRELOAD=/system/lib64/libnativecamera_shim.so timeout 20 /system/bin/nativecamera; echo "exit=$?"'
+      else
+        a 'timeout 20 /system/bin/nativecamera; echo "exit=$?"'
+      fi
     else
       for i in $(seq 1 20); do
-        s=$(a 'getprop init.svc.nativecamera' | tr -d '\r'); [ "$s" = stopped ] && break; sleep 1
+        s=$(a "getprop init.svc.$SVC" | tr -d '\r'); [ "$s" = stopped ] && break; sleep 1
       done
-      echo "nativecamera state after ${i}s: $s"
-      [ "$s" = stopped ] || { echo "still running: stopping it"; a 'stop nativecamera'; }
+      echo "$SVC state after ${i}s: $s"
+      [ "$s" = stopped ] || { echo "still running: stopping it"; a "stop $SVC"; }
     fi
     capture
     ;;

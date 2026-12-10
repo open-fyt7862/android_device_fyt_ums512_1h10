@@ -152,10 +152,25 @@ grep -q 'fytPs != null && fytPs.isSystem()' frameworks/base/services/core/java/c
   && pass "P0d in source (no legacy permission review for system apps)" || fail "P0d not applied in frameworks/base"
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'host_dev' && fail "init.fyt.rc still switches the USB role (host_dev)" || pass "no USB role switch in init.fyt.rc"
 # ---- Build 4 ----
-# Reverse camera: nativecamera must start once the camera HAL runs.
-grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -A1 'init.svc.vendor.camera-provider-2-4=running' | grep -q 'start nativecamera' \
-  && pass "init.fyt.rc starts nativecamera after the camera provider" || fail "init.fyt.rc does not start nativecamera"
+# Reverse camera: nativecamera must start once the camera HAL runs, through fyt_nativecamera (libgui shim
+# preloaded; common/shims/nativecamera/README.md).
+grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -A2 'init.svc.vendor.camera-provider-2-4=running' | grep -q 'start fyt_nativecamera$' \
+  && pass "init.fyt.rc starts fyt_nativecamera after the camera provider" || fail "init.fyt.rc does not start fyt_nativecamera"
 [ -x "$P/system/bin/nativecamera" ] && pass "system/bin/nativecamera installed" || fail "system/bin/nativecamera missing"
+# Shim: installed, preloaded by the service, exports the 17 names (13 nativecamera imports + 4 Transaction ctors).
+grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -A7 '^service fyt_nativecamera /system/bin/nativecamera' \
+  | grep -q 'setenv LD_PRELOAD /system/lib64/libnativecamera_shim.so' \
+  && pass "fyt_nativecamera preloads libnativecamera_shim.so" || fail "fyt_nativecamera does not preload the shim"
+NM=$(ls prebuilts/clang/host/linux-x86/llvm-binutils-stable/llvm-nm prebuilts/clang/host/linux-x86/clang-*/bin/llvm-nm 2>/dev/null | head -1)
+if [ ! -f "$P/system/lib64/libnativecamera_shim.so" ]; then
+  fail "system/lib64/libnativecamera_shim.so missing"
+elif [ -z "$NM" ]; then
+  info "libnativecamera_shim.so installed; no llvm-nm found to check its exports"
+else
+  n=$("$NM" -D --defined-only "$P/system/lib64/libnativecamera_shim.so" | awk '{print $3}' | grep -c -x -E \
+    '_ZN7android21SurfaceComposerClient(C1Ev|7disposeEv|13createSurfaceERKNS_7String8EjjijPNS_14SurfaceControlENS_13LayerMetadataE|14getDisplayInfoERKNS_2spINS_7IBinderEEEPNS_11DisplayInfoE|23getInternalDisplayTokenEv)|_ZNK7android21SurfaceComposerClient9initCheckEv|_ZNK7android14SurfaceControl10getSurfaceEv|_ZN7android21SurfaceComposerClient11Transaction(11setPositionERKNS_2spINS_14SurfaceControlEEEff|4showERKNS_2spINS_14SurfaceControlEEE|5applyEb|7setCropERKNS_2spINS_14SurfaceControlEEERKNS_4RectE|7setSizeERKNS_2spINS_14SurfaceControlEEEjj|8setLayerERKNS_2spINS_14SurfaceControlEEEi|C1Ev|C2Ev|C1ERKS1_|C2ERKS1_)')
+  [ "$n" -eq 17 ] && pass "libnativecamera_shim.so exports all 17 names" || fail "libnativecamera_shim.so exports $n of 17 names"
+fi
 # P4: ACC power patch in source, adb gadget bind off, POWER key does nothing.
 grep -q 'suspendOverrideActive' frameworks/base/services/core/java/com/android/server/power/LsecPower.java 2>/dev/null \
   && grep -q 'return Integer.MAX_VALUE;' frameworks/base/services/core/java/com/android/server/power/PowerManagerService.java \

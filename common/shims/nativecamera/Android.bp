@@ -1,0 +1,25 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// libgui shim for FYT's /system/bin/nativecamera (Android 10 blob, 64-bit only).
+// Loaded with LD_PRELOAD by the fyt_nativecamera service (common/init/init.fyt.rc). See README.md.
+cc_library_shared {
+    name: "libnativecamera_shim",
+    srcs: ["nativecamera_shim.cpp"],
+    // nativecamera is ELF64 and lives in /system/bin, so the shim goes to /system/lib64.
+    compile_multilib: "64",
+    shared_libs: [
+        "libbinder",
+        "libgui",
+        "liblog",
+        "libui",
+        "libutils",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}

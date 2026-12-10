@@ -114,19 +114,15 @@ if [ -f "${SRC}" ] && [[ "${SRC}" == *.img ]]; then
     SRC="${STAGE_DIR}"
 fi
 
-# One blob is modified, every other file keeps the sha1 pinned in proprietary-files.txt.
+# Android 14 shims are attached at run time where possible (bin/nativecamera: LD_PRELOAD from init.fyt.rc,
+# common/shims/nativecamera/README.md), so most committed vendor blobs stay valid.
+# lib{,64}/libls_power_manager_native.so is NOT fixed up: nothing on LineageOS 21 loads it (P4 has no native
+# part). common/shims/libfyt_libbase_shim is ready if that changes: add a case here with
+#   "${PATCHELF}" --add-needed libfyt_libbase_shim.so "${2}"  and a second sha1 pin.
 # 21 calls blob_fixup for each file and treats return 1 as "no fixup"; blob_fixup_dry calls it with an
 # empty $2 and needs return 0 for each file that has a fixup.
-#   lib{,64}/libls_power_manager_native.so: NEEDED libfyt_libbase_shim.so (common/shims/libfyt_libbase_shim,
-#   review R3 A4: Android 10 MappedFile::FromFd(int, ...) is gone from 14 libbase). The vendor repo
-#   ships extracted files, so this takes effect only after extract-files.sh is re-run and the vendor
-#   repo is regenerated; then add the fixed-up sha1 as a second pin ("|<stock sha1>|<fixed sha1>").
 function blob_fixup() {
     case "${1}" in
-        lib/libls_power_manager_native.so | lib64/libls_power_manager_native.so)
-            [ "${2}" = "" ] && return 0
-            grep -q "libfyt_libbase_shim.so" "${2}" || "${PATCHELF}" --add-needed "libfyt_libbase_shim.so" "${2}"
-            ;;
         *)
             return 1
             ;;
