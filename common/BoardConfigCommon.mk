@@ -170,11 +170,13 @@ BOARD_ROOT_EXTRA_FOLDERS := elable fem lsecfs
 # -----------------------------------------------------------------------------
 BOARD_SUPER_PARTITION_SIZE := $(FYT_UNIT_SUPER_SIZE)
 BOARD_SUPER_PARTITION_GROUPS := group_unisoc
-BOARD_GROUP_UNISOC_SIZE := $(FYT_UNIT_SUPER_SIZE)
+# Android 14's check_partition_sizes.py requires the sum of the group sizes to be strictly smaller than
+# super (17.1 had group == super). Keep 4 MiB for the lp metadata, as the realme ums512 LineageOS 21 tree does.
+BOARD_GROUP_UNISOC_SIZE := $(shell expr $(FYT_UNIT_SUPER_SIZE) - 4194304)
 BOARD_GROUP_UNISOC_PARTITION_LIST := system vendor product
-# The build only sums system+vendor+product; keep 1 MiB (lp metadata, first extent at sector 2048 per LPD)
-# plus the 52436992 B elable out of the budget: 4299161600 - 1048576 - 52436992.
-BOARD_SUPER_PARTITION_ERROR_LIMIT := $(shell expr $(FYT_UNIT_SUPER_SIZE) - 1048576 - $(FYT_UNIT_ELABLE_SIZE))
+# The build only sums system+vendor+product, but the OTA also puts the 52436992 B elable into group_unisoc
+# (releasetools.py), so the three must fit in the group minus elable.
+BOARD_SUPER_PARTITION_ERROR_LIMIT := $(shell expr $(FYT_UNIT_SUPER_SIZE) - 4194304 - $(FYT_UNIT_ELABLE_SIZE))
 
 # Vendor: selected unit's stock vendor.img, kept byte-identical and verified by its SHA256SUMS.
 BOARD_PREBUILT_VENDORIMAGE := $(FYT_PREBUILT_PATH)/vendor.img
@@ -215,7 +217,8 @@ BOARD_HAS_NO_SELECT_BUTTON := true
 # FCM: LineageOS 21's framework compatibility matrices start at level 5 (hardware/interfaces
 # compatibility_matrices: the Q/level-4 matrix was removed upstream). The stock vendor manifest says
 # target-level 4. Nothing here can change that; see README "LineageOS 21 port status".
-# The stock vendor also declares Unisoc vendor.sprd.* HALs that are in no AOSP matrix: list them (optional).
+# The stock vendor also declares Unisoc vendor.sprd.* HALs that are in no AOSP matrix. Listing them (optional)
+# documents them; with a prebuilt vendor no build-time VINTF check runs, so it changes no check today.
 DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += $(FYT_COMMON_PATH)/vintf/framework_compatibility_matrix.xml
 # -----------------------------------------------------------------------------
 

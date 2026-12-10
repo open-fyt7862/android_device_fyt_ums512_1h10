@@ -27,9 +27,9 @@ FYT_DEV_ACCESS ?= false
 # Either way FYT's car launcher (com.android.launcher4) is turned off at first boot.
 FYT_LAUNCHER ?= trebuchet
 
-# LineageOS apps left out of the image (module names). Camera2 is LineageOS's camera app; the reverse
+# LineageOS apps left out of the image (module names). Aperture is LineageOS 21's camera app; the reverse
 # camera is FYT's own (com.syu.us) and is not affected.
-FYT_REMOVE_LINEAGE_APPS ?= AudioFX Camera2
+FYT_REMOVE_LINEAGE_APPS ?= AudioFX Aperture
 
 # Unit-specific FYT apps turned off at first boot. Shared defaults remain in fyt-apps-disabled.txt;
 # each unit adds only its hardware/runtime-specific packages here.

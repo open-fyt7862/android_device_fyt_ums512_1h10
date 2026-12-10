@@ -83,7 +83,8 @@ done
 ls "$SE"/apex/com.android.vndk.v29* >/dev/null 2>&1 && pass "com.android.vndk.v29 APEX in /system/system_ext/apex" \
   || fail "com.android.vndk.v29 APEX missing (stock vendor libraries will not link)"
 grep -q '^service.adb.tcp.port=5555' "$P/system/build.prop" && pass "Wi-Fi ADB port set" || fail "service.adb.tcp.port missing"
-grep -q '^ro.adb.secure=1' "$P/system/etc/prop.default" && pass "ro.adb.secure=1 (key auth on)" || fail "ro.adb.secure is not 1"
+# Android 14 has no system prop.default; ro.adb.secure lands in system/build.prop (vendor/lineage).
+grep -q '^ro.adb.secure=1' "$P/system/build.prop" "$P/system/etc/prop.default" 2>/dev/null && pass "ro.adb.secure=1 (key auth on)" || fail "ro.adb.secure is not 1"
 grep -q 'init_fatal_reboot_target = "recovery"' system/core/init/reboot_utils.cpp && pass "P0c in source (fatal init -> recovery)" || fail "P0c not applied in system/core"
 # ...and in the binaries that were built (first-stage init lives in the ramdisk, second stage in /system).
 [ "$P/system/bin/init" -nt system/core/init/reboot_utils.cpp ] && pass "system/bin/init rebuilt after the P0c change" || fail "system/bin/init is older than reboot_utils.cpp"
@@ -130,8 +131,17 @@ echo "$v" | grep -q false && pass "SettingsProvider def_bluetooth_on=false (P9a)
 v=$(res_val "$SP" def_screen_off_timeout)
 echo "$v" | grep -q 2147483647 && pass "SettingsProvider def_screen_off_timeout=2147483647 (P4b)" || fail "def_screen_off_timeout not set: '$v'"
 
+# ---- LineageOS 21 on 4.14 ----
+grep -q 'isAtLeastKernelVersion(4, 14, 0)) return 1' packages/modules/Connectivity/netbpfload/NetBpfLoad.cpp \
+  && fail "netbpfload still exits without BPF JIT (Connectivity 0002 not applied): the unit would reboot loop" \
+  || pass "netbpfload ignores the missing BPF JIT sysctl (Connectivity 0002)"
+grep -q 'com\\.syu\\.ipc' build/soong/scripts/check_boot_jars/package_allowed_list.txt \
+  && pass "com.syu.ipc on the boot jar allow list (build/soong 0001)" || fail "com.syu.ipc not on the boot jar allow list"
+grep -q '^ *//exit(1);' system/netd/server/main.cpp && pass "netd keeps running after a BPF init failure (system/netd 0001)" \
+  || fail "system/netd 0001 not applied"
+
 # ---- Build 3 (2026-12-09) ----
-grep -q 'if (pkg.isSystem())' frameworks/base/services/core/java/com/android/server/pm/permission/PermissionManagerService.java \
+grep -q 'fytPs != null && fytPs.isSystem()' frameworks/base/services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java \
   && pass "P0d in source (no legacy permission review for system apps)" || fail "P0d not applied in frameworks/base"
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'host_dev' && fail "init.fyt.rc still switches the USB role (host_dev)" || pass "no USB role switch in init.fyt.rc"
 # ---- Build 4 ----
@@ -151,7 +161,7 @@ else
   fail "init.usb.configfs.rc not found in the image"
 fi
 # App selection (fyt-config.mk): removed LineageOS apps, FYT Settings label overlay, disabled-apps list.
-for app in AudioFX Camera2; do
+for app in AudioFX Aperture; do
   ls -d "$P"/system/app/$app "$P"/system/priv-app/$app "$P"/product/app/$app "$P"/product/priv-app/$app 2>/dev/null | grep -q . \
     && info "$app is in the image (not listed in FYT_REMOVE_LINEAGE_APPS?)" || pass "$app not in the image"
 done
@@ -161,7 +171,7 @@ done
   && pass "TrebuchetQuickStep installed (LineageOS launcher, Recents)" || fail "TrebuchetQuickStep missing from the image"
 grep -q '^ro.fyt.oem.skip_apps=Launcher3$' "$P/system/build.prop" \
   && pass "ro.fyt.oem.skip_apps=Launcher3 (FYT's /oem launcher not scanned)" || fail "ro.fyt.oem.skip_apps=Launcher3 missing from build.prop"
-grep -q 'ro.fyt.oem.skip_apps' frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java \
+grep -q 'ro.fyt.oem.skip_apps' frameworks/base/services/core/java/com/android/server/pm/InstallPackageHelper.java \
   && pass "P11 in source (PackageManager skips listed /oem apps)" || fail "P11 not applied in frameworks/base"
 [ -f "$P/product/overlay/FytSettingsLabelOverlay.apk" ] \
   && pass "FYT Settings label overlay installed" || info "FYT Settings label overlay not installed (FYT_RENAME_FYT_SETTINGS=false?)"
@@ -170,7 +180,7 @@ grep -qx 'com.syu.gallery' "$P/system/etc/fyt/apps-disabled-common.txt" && info 
 want=$(sed -n 's/^ro\.fyt\.mcu_type=//p' "$DT/units/$UNIT/system.prop")
 got=$(sed -n 's/^ro\.fyt\.mcu_type=//p' "$P/system/build.prop" | tail -1)
 [ -n "$got" ] && [ "$got" = "$want" ] && pass "ro.fyt.mcu_type=$got in system build.prop (unit $UNIT)" || fail "ro.fyt.mcu_type is '$got' in build.prop, unit says '$want'"
-grep -q 'property_set("ro.fyt.mcu_type"' system/core/init/property_service.cpp && fail "init still hard-codes ro.fyt.mcu_type (old patch P0?)" || pass "init does not hard-code ro.fyt.mcu_type"
+grep -q -E '(property_set|InitPropertySet)\("ro.fyt.mcu_type"' system/core/init/property_service.cpp && fail "init still hard-codes ro.fyt.mcu_type (old patch P0?)" || pass "init does not hard-code ro.fyt.mcu_type"
 # Build 5: wired CarPlay usb0 policy rules.
 [ -f "$P/system/bin/fyt_usb0_route.sh" ] && pass "fyt_usb0_route.sh installed" || fail "fyt_usb0_route.sh missing"
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'start fyt_usb0_route' \
