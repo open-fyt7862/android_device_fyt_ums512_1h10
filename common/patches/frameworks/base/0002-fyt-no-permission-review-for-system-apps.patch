@@ -6,21 +6,27 @@ never showed. On the first LineageOS boot (2026-12-09) this blocked com.syu.ms, 
 review screen with FYT's launcher, kept sys.boot_completed unset and let bootwatcher
 reboot the unit. isPermissionsReviewRequired() is the single gate for activities, services,
 providers and broadcasts.
+LineageOS 21 port: the check moved to
+PermissionManagerServiceImpl.isPermissionsReviewRequiredInternal(); the system
+flag comes from PackageStateInternal (AndroidPackage has no isSystem() in 14).
 Apply in <lineage>/frameworks/base.
 ---
-diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
---- a/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-+++ b/services/core/java/com/android/server/pm/permission/PermissionManagerService.java
-@@ -2108,6 +2108,12 @@
- 
-         // Legacy apps have the permission and get user consent on launch.
-         if (pkg.mExtras == null) {
-+            return false;
-+        }
-+        // FYT head unit: the preinstalled /oem car apps (com.syu.ms targets SDK 17) are system apps
-+        // and never got a review screen on stock. Without this, Android 10 blocks every bind to
-+        // com.syu.ms ("requires a permissions review") and the car stack never starts.
-+        if (pkg.isSystem()) {
+diff --git a/services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java b/services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java
+index 08f22ac..dda2a75 100644
+--- a/services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java
++++ b/services/core/java/com/android/server/pm/permission/PermissionManagerServiceImpl.java
+@@ -3573,6 +3573,14 @@ public class PermissionManagerServiceImpl implements PermissionManagerServiceInt
              return false;
          }
-         final PackageSetting ps = (PackageSetting) pkg.mExtras;
+ 
++        // FYT head unit: the preinstalled /oem car apps (com.syu.ms targets SDK 17) are system apps
++        // and never got a review screen on stock. Without this, every bind to com.syu.ms is
++        // blocked ("requires a permissions review") and the car stack never starts.
++        final PackageStateInternal fytPs = mPackageManagerInt.getPackageStateInternal(packageName);
++        if (fytPs != null && fytPs.isSystem()) {
++            return false;
++        }
++
+         // Legacy apps have the permission and get user consent on launch.
+         synchronized (mLock) {
+             final UidPermissionState uidState = getUidStateLocked(pkg, userId);

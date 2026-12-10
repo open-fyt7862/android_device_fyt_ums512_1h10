@@ -1,18 +1,192 @@
 Subject: [PATCH] sepolicy: FYT/Unisoc platform types for the kept stock vendor policy (P0b)
 
 Adds system/sepolicy/fyt/{public,private}. The directories are NOT wired into
-system/sepolicy/Android.mk on purpose: the device BoardConfig.mk adds them with
+system/sepolicy itself: the device BoardConfig.mk adds them with
 
-  BOARD_PLAT_PUBLIC_SEPOLICY_DIR  += system/sepolicy/fyt/public
-  BOARD_PLAT_PRIVATE_SEPOLICY_DIR += system/sepolicy/fyt/private
+  SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS  += system/sepolicy/fyt/public
+  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += system/sepolicy/fyt/private
 
-which Android.mk filters out of BASE_PLAT_*_POLICY, so sepolicy_freeze_test
-(public == prebuilts/api/29.0/public) and the 26/27/28 compat tests stay green
-while the types still land in plat_sepolicy.cil and mapping/29.0.cil.
+(Android 14 makes BOARD_PLAT_{PUBLIC,PRIVATE}_SEPOLICY_DIR a build error), so
+the plat policy and sepolicy_freeze_test stay unchanged. The types land in
+system_ext_sepolicy.cil. fyt/private/compat/29.0/29.0.cil maps the vendor's
+<type>_29_0 attributes to them; the build merges it into
+system_ext/etc/selinux/mapping/29.0.cil, which init loads for an Android 10
+(29.0) vendor.
 Apply in <lineage>/system/sepolicy.
 ---
+diff --git a/fyt/private/compat/29.0/29.0.cil b/fyt/private/compat/29.0/29.0.cil
+new file mode 100644
+index 0000000..3d8a6a7
+--- /dev/null
++++ b/fyt/private/compat/29.0/29.0.cil
+@@ -0,0 +1,164 @@
++;; FYT/Unisoc part of the 29.0 (Android 10 vendor) mapping file.
++;;
++;; The kept stock vendor policy uses these platform types as <type>_29_0. AOSP's
++;; private/compat/29.0/29.0.cil maps only AOSP types, so without this file the FYT
++;; attributes stay empty and every vendor rule on them is dropped. The build merges
++;; this file into system_ext/etc/selinux/mapping/29.0.cil (se_build_files picks up
++;; compat/29.0/29.0.cil from every SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS entry).
++;;
++;; The typeattribute lines duplicate the declarations in the vendor's
++;; plat_pub_versioned.cil. Both secilc runs (host compat test and on-device init)
++;; pass -m (multiple declarations), and the host compat test has no FYT types in
++;; prebuilts/api/29.0, so it needs the declarations here.
++(typeattribute addon_service_29_0)
++(typeattribute apr_data_file_29_0)
++(typeattribute aprd_29_0)
++(typeattribute aprd_exec_29_0)
++(typeattribute cmd_services_29_0)
++(typeattribute cmd_services_exec_29_0)
++(typeattribute cndaemon_socket_29_0)
++(typeattribute connectionEx_service_29_0)
++(typeattribute dataLogDaemon_29_0)
++(typeattribute dataLogDaemon_exec_29_0)
++(typeattribute dsd_socket_29_0)
++(typeattribute embmsd_29_0)
++(typeattribute embmsd_exec_29_0)
++(typeattribute ext_data_29_0)
++(typeattribute ext_data_exec_29_0)
++(typeattribute fsmgr_29_0)
++(typeattribute fsmgr_exec_29_0)
++(typeattribute hprof_file_29_0)
++(typeattribute i2c_device_29_0)
++(typeattribute ims_bridged_29_0)
++(typeattribute ims_bridged_exec_29_0)
++(typeattribute led_service_29_0)
++(typeattribute log_service_29_0)
++(typeattribute log_service_exec_29_0)
++(typeattribute lsec_block_device_29_0)
++(typeattribute lsec_device_29_0)
++(typeattribute lsec_prop_29_0)
++(typeattribute lsec_service_29_0)
++(typeattribute minidumpd_29_0)
++(typeattribute minidumpd_exec_29_0)
++(typeattribute modemlog_connmgr_service_29_0)
++(typeattribute modemlog_connmgr_service_exec_29_0)
++(typeattribute nativecamera_29_0)
++(typeattribute nativecamera_exec_29_0)
++(typeattribute net_eth0_prop_29_0)
++(typeattribute net_share_prop_29_0)
++(typeattribute netbox_29_0)
++(typeattribute netbox_exec_29_0)
++(typeattribute networkadapter_service_29_0)
++(typeattribute performance_fw_service_29_0)
++(typeattribute performancemanager_29_0)
++(typeattribute performancemanager_exec_29_0)
++(typeattribute performancemanager_service_29_0)
++(typeattribute power_ex_service_29_0)
++(typeattribute powerguru_service_29_0)
++(typeattribute proc_minidump_gesture_29_0)
++(typeattribute qemu_cmdline_29_0)
++(typeattribute qemu_prop_29_0)
++(typeattribute radio_noril_prop_29_0)
++(typeattribute security_service_29_0)
++(typeattribute slogmodem_29_0)
++(typeattribute slogmodem_exec_29_0)
++(typeattribute sprd_networkcontrol_29_0)
++(typeattribute sprd_networkcontrol_exec_29_0)
++(typeattribute sqlactive_29_0)
++(typeattribute sqlactive_exec_29_0)
++(typeattribute sqlfmserver_29_0)
++(typeattribute sqlfmserver_exec_29_0)
++(typeattribute sqlwarn_29_0)
++(typeattribute sqlwarn_exec_29_0)
++(typeattribute srmi_proxyd_29_0)
++(typeattribute srmi_proxyd_exec_29_0)
++(typeattribute srmi_service_29_0)
++(typeattribute ssense_service_29_0)
++(typeattribute sysfs_lsec_29_0)
++(typeattribute syu_service_29_0)
++(typeattribute unisoc_ai_service_29_0)
++(typeattribute usbethernet_service_29_0)
++(typeattribute vce_service_29_0)
++(typeattribute ylog_29_0)
++(typeattribute ylog_exec_29_0)
++(typeattribute ylog_file_29_0)
++(typeattribute ylog_prop_29_0)
++(typeattribute zebu_29_0)
++(typeattribute zebu_exec_29_0)
++(typeattribute zebu_file_29_0)
++(typeattributeset addon_service_29_0 (addon_service))
++(typeattributeset apr_data_file_29_0 (apr_data_file))
++(typeattributeset aprd_29_0 (aprd))
++(typeattributeset aprd_exec_29_0 (aprd_exec))
++(typeattributeset cmd_services_29_0 (cmd_services))
++(typeattributeset cmd_services_exec_29_0 (cmd_services_exec))
++(typeattributeset cndaemon_socket_29_0 (cndaemon_socket))
++(typeattributeset connectionEx_service_29_0 (connectionEx_service))
++(typeattributeset dataLogDaemon_29_0 (dataLogDaemon))
++(typeattributeset dataLogDaemon_exec_29_0 (dataLogDaemon_exec))
++(typeattributeset dsd_socket_29_0 (dsd_socket))
++(typeattributeset embmsd_29_0 (embmsd))
++(typeattributeset embmsd_exec_29_0 (embmsd_exec))
++(typeattributeset ext_data_29_0 (ext_data))
++(typeattributeset ext_data_exec_29_0 (ext_data_exec))
++(typeattributeset fsmgr_29_0 (fsmgr))
++(typeattributeset fsmgr_exec_29_0 (fsmgr_exec))
++(typeattributeset hprof_file_29_0 (hprof_file))
++(typeattributeset i2c_device_29_0 (i2c_device))
++(typeattributeset ims_bridged_29_0 (ims_bridged))
++(typeattributeset ims_bridged_exec_29_0 (ims_bridged_exec))
++(typeattributeset led_service_29_0 (led_service))
++(typeattributeset log_service_29_0 (log_service))
++(typeattributeset log_service_exec_29_0 (log_service_exec))
++(typeattributeset lsec_block_device_29_0 (lsec_block_device))
++(typeattributeset lsec_device_29_0 (lsec_device))
++(typeattributeset lsec_prop_29_0 (lsec_prop))
++(typeattributeset lsec_service_29_0 (lsec_service))
++(typeattributeset minidumpd_29_0 (minidumpd))
++(typeattributeset minidumpd_exec_29_0 (minidumpd_exec))
++(typeattributeset modemlog_connmgr_service_29_0 (modemlog_connmgr_service))
++(typeattributeset modemlog_connmgr_service_exec_29_0 (modemlog_connmgr_service_exec))
++(typeattributeset nativecamera_29_0 (nativecamera))
++(typeattributeset nativecamera_exec_29_0 (nativecamera_exec))
++(typeattributeset net_eth0_prop_29_0 (net_eth0_prop))
++(typeattributeset net_share_prop_29_0 (net_share_prop))
++(typeattributeset netbox_29_0 (netbox))
++(typeattributeset netbox_exec_29_0 (netbox_exec))
++(typeattributeset networkadapter_service_29_0 (networkadapter_service))
++(typeattributeset performance_fw_service_29_0 (performance_fw_service))
++(typeattributeset performancemanager_29_0 (performancemanager))
++(typeattributeset performancemanager_exec_29_0 (performancemanager_exec))
++(typeattributeset performancemanager_service_29_0 (performancemanager_service))
++(typeattributeset power_ex_service_29_0 (power_ex_service))
++(typeattributeset powerguru_service_29_0 (powerguru_service))
++(typeattributeset proc_minidump_gesture_29_0 (proc_minidump_gesture))
++(typeattributeset qemu_cmdline_29_0 (qemu_cmdline))
++(typeattributeset qemu_prop_29_0 (qemu_prop))
++(typeattributeset radio_noril_prop_29_0 (radio_noril_prop))
++(typeattributeset security_service_29_0 (security_service))
++(typeattributeset slogmodem_29_0 (slogmodem))
++(typeattributeset slogmodem_exec_29_0 (slogmodem_exec))
++(typeattributeset sprd_networkcontrol_29_0 (sprd_networkcontrol))
++(typeattributeset sprd_networkcontrol_exec_29_0 (sprd_networkcontrol_exec))
++(typeattributeset sqlactive_29_0 (sqlactive))
++(typeattributeset sqlactive_exec_29_0 (sqlactive_exec))
++(typeattributeset sqlfmserver_29_0 (sqlfmserver))
++(typeattributeset sqlfmserver_exec_29_0 (sqlfmserver_exec))
++(typeattributeset sqlwarn_29_0 (sqlwarn))
++(typeattributeset sqlwarn_exec_29_0 (sqlwarn_exec))
++(typeattributeset srmi_proxyd_29_0 (srmi_proxyd))
++(typeattributeset srmi_proxyd_exec_29_0 (srmi_proxyd_exec))
++(typeattributeset srmi_service_29_0 (srmi_service))
++(typeattributeset ssense_service_29_0 (ssense_service))
++(typeattributeset sysfs_lsec_29_0 (sysfs_lsec))
++(typeattributeset syu_service_29_0 (syu_service))
++(typeattributeset unisoc_ai_service_29_0 (unisoc_ai_service))
++(typeattributeset usbethernet_service_29_0 (usbethernet_service))
++(typeattributeset vce_service_29_0 (vce_service))
++(typeattributeset ylog_29_0 (ylog))
++(typeattributeset ylog_exec_29_0 (ylog_exec))
++(typeattributeset ylog_file_29_0 (ylog_file))
++(typeattributeset ylog_prop_29_0 (ylog_prop))
++(typeattributeset zebu_29_0 (zebu))
++(typeattributeset zebu_exec_29_0 (zebu_exec))
++(typeattributeset zebu_file_29_0 (zebu_file))
 diff --git a/fyt/private/file_contexts b/fyt/private/file_contexts
 new file mode 100644
+index 0000000..9981412
 --- /dev/null
 +++ b/fyt/private/file_contexts
 @@ -0,0 +1,9 @@
@@ -27,6 +201,7 @@ new file mode 100644
 +/dev/i2c-[0-9]+              u:object_r:i2c_device:s0
 diff --git a/fyt/private/fyt.te b/fyt/private/fyt.te
 new file mode 100644
+index 0000000..2e28504
 --- /dev/null
 +++ b/fyt/private/fyt.te
 @@ -0,0 +1,20 @@
@@ -52,6 +227,7 @@ new file mode 100644
 +add_service(sqlfmserver, lsec_service)
 diff --git a/fyt/private/property_contexts b/fyt/private/property_contexts
 new file mode 100644
+index 0000000..3677189
 --- /dev/null
 +++ b/fyt/private/property_contexts
 @@ -0,0 +1,3 @@
@@ -60,6 +236,7 @@ new file mode 100644
 +persist.lsec.                u:object_r:lsec_prop:s0
 diff --git a/fyt/private/service_contexts b/fyt/private/service_contexts
 new file mode 100644
+index 0000000..2898a43
 --- /dev/null
 +++ b/fyt/private/service_contexts
 @@ -0,0 +1,4 @@
@@ -69,9 +246,10 @@ new file mode 100644
 +sqlfmservice                 u:object_r:lsec_service:s0
 diff --git a/fyt/public/fyt.te b/fyt/public/fyt.te
 new file mode 100644
+index 0000000..ec9efa0
 --- /dev/null
 +++ b/fyt/public/fyt.te
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,41 @@
 +# FYT (lsec/syu/sql) platform types.
 +#
 +# Copied from the stock FYT 6315 platform policy (system/etc/selinux/plat_sepolicy.cil,
@@ -88,7 +266,9 @@ new file mode 100644
 +# plat_file_contexts:314 /dev/sqlradio
 +type lsec_device, dev_type;
 +# plat_property_contexts:224-225 persist.fyt., persist.lsec.
-+type lsec_prop, property_type;
++# Android 14: declared with system_public_prop() (adds system_property_type and
++# system_public_property_type) so the Android 11+ property-owner neverallows hold.
++system_public_prop(lsec_prop)
 +# plat_service_contexts:251-252 "sqlfmserver","sqlfmservice"
 +type lsec_service, service_manager_type;
 +# fast reverse camera (init.syu.rc)
@@ -113,14 +293,17 @@ new file mode 100644
 +type syu_service, app_api_service, service_manager_type, system_server_service;
 diff --git a/fyt/public/unisoc.te b/fyt/public/unisoc.te
 new file mode 100644
+index 0000000..235529e
 --- /dev/null
 +++ b/fyt/public/unisoc.te
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,70 @@
 +# Unisoc (sprd) platform types that the kept stock vendor policy references as
 +# <type>_29_0 but AOSP 10 does not define.
 +#
 +# Declared only (no rules), with the attribute sets of the stock Unisoc platform policy,
-+# so the vendor policy keeps its meaning. LineageOS does not ship the matching
++# so the vendor policy keeps its meaning. Android 14: property types use
++# system_public_prop() (stock: property_type only) for the Android 11+ owner
++# neverallows. LineageOS does not ship the matching
 +# /system daemons, so nothing runs in these domains unless we carry the binary.
 +
 +type addon_service, service_manager_type, system_server_service;
@@ -150,8 +333,8 @@ new file mode 100644
 +type minidumpd_exec, exec_type, file_type, system_file_type;
 +type modemlog_connmgr_service, coredomain, domain, mlstrustedsubject;
 +type modemlog_connmgr_service_exec, exec_type, file_type, system_file_type;
-+type net_eth0_prop, property_type;
-+type net_share_prop, property_type;
++system_public_prop(net_eth0_prop)
++system_public_prop(net_share_prop)
 +type netbox, coredomain, domain;
 +type netbox_exec, exec_type, file_type, system_file_type;
 +type networkadapter_service, app_api_service, service_manager_type, system_server_service;
@@ -162,9 +345,9 @@ new file mode 100644
 +type power_ex_service, service_manager_type, system_server_service;
 +type powerguru_service, service_manager_type, system_server_service;
 +type proc_minidump_gesture, fs_type, proc_type;
-+type qemu_cmdline, property_type;
-+type qemu_prop, property_type;
-+type radio_noril_prop, property_type;
++system_public_prop(qemu_cmdline)
++system_public_prop(qemu_prop)
++system_public_prop(radio_noril_prop)
 +type security_service, app_api_service, service_manager_type, system_server_service;
 +type slogmodem, coredomain, domain, mlstrustedsubject;
 +type slogmodem_exec, exec_type, file_type, system_file_type;
@@ -180,7 +363,7 @@ new file mode 100644
 +type ylog, coredomain, domain, mlstrustedsubject;
 +type ylog_exec, exec_type, file_type, system_file_type;
 +type ylog_file, core_data_file_type, data_file_type, file_type;
-+type ylog_prop, property_type;
++system_public_prop(ylog_prop)
 +type zebu, coredomain, domain, mlstrustedsubject;
 +type zebu_exec, exec_type, file_type, system_file_type;
 +type zebu_file, core_data_file_type, data_file_type, file_type;

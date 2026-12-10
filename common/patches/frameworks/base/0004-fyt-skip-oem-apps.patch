@@ -5,34 +5,44 @@ scanned before /product, so it hides LineageOS's Trebuchet, which has the
 same package name. The device tree sets ro.fyt.oem.skip_apps=Launcher3 so
 Trebuchet installs; /oem itself stays unchanged. Only /oem/app is
 affected, and only for the names listed.
+LineageOS 21 port: the per-directory scan loop moved from
+PackageManagerService.scanDirLI() to InstallPackageHelper.installPackagesFromDir().
 Apply in <lineage>/frameworks/base.
 ---
-diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
-index 5e27920b..15ac211f 100644
---- a/services/core/java/com/android/server/pm/PackageManagerService.java
-+++ b/services/core/java/com/android/server/pm/PackageManagerService.java
-@@ -9224,6 +9224,13 @@ public class PackageManagerService extends IPackageManager.Stub
-         try (ParallelPackageParser parallelPackageParser = new ParallelPackageParser(
-                 mSeparateProcesses, mOnlyCore, mMetrics, mCacheDir,
-                 mParallelPackageParserCallback)) {
-+            // FYT head unit: skip the /oem apps named in ro.fyt.oem.skip_apps (comma-separated
-+            // file or directory names under /oem/app). FYT's /oem carries its own
-+            // com.android.launcher3, which is scanned before /product and would hide
-+            // LineageOS's Trebuchet (same package name).
-+            final List<String> fytOemSkip = (scanFlags & SCAN_AS_OEM) != 0
-+                    ? Arrays.asList(SystemProperties.get("ro.fyt.oem.skip_apps", "").split(","))
-+                    : Collections.emptyList();
-             // Submit files for parsing in parallel
-             int fileCount = 0;
-             for (File file : files) {
-@@ -9233,6 +9240,10 @@ public class PackageManagerService extends IPackageManager.Stub
-                     // Ignore entries which are not packages
-                     continue;
-                 }
-+                if (fytOemSkip.contains(file.getName())) {
-+                    Slog.i(TAG, "FYT: not scanning " + file + " (ro.fyt.oem.skip_apps)");
-+                    continue;
-+                }
-                 parallelPackageParser.submit(file, parseFlags);
-                 fileCount++;
+diff --git a/services/core/java/com/android/server/pm/InstallPackageHelper.java b/services/core/java/com/android/server/pm/InstallPackageHelper.java
+index 26bcf9c..ea5bc03 100644
+--- a/services/core/java/com/android/server/pm/InstallPackageHelper.java
++++ b/services/core/java/com/android/server/pm/InstallPackageHelper.java
+@@ -135,6 +135,7 @@ import android.os.Message;
+ import android.os.Process;
+ import android.os.RemoteException;
+ import android.os.SELinux;
++import android.os.SystemProperties;
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+@@ -3610,6 +3611,13 @@ final class InstallPackageHelper {
+         ParallelPackageParser parallelPackageParser =
+                 new ParallelPackageParser(packageParser, executorService);
+ 
++        // FYT head unit: skip the /oem apps named in ro.fyt.oem.skip_apps (comma-separated
++        // file or directory names under /oem/app). FYT's /oem carries its own
++        // com.android.launcher3, which is scanned before /product and would hide
++        // LineageOS's Trebuchet (same package name).
++        final List<String> fytOemSkip = (scanFlags & SCAN_AS_OEM) != 0
++                ? Arrays.asList(SystemProperties.get("ro.fyt.oem.skip_apps", "").split(","))
++                : Collections.emptyList();
+         // Submit files for parsing in parallel
+         int fileCount = 0;
+         for (File file : files) {
+@@ -3619,6 +3627,10 @@ final class InstallPackageHelper {
+                 // Ignore entries which are not packages
+                 continue;
              }
++            if (fytOemSkip.contains(file.getName())) {
++                Slog.i(TAG, "FYT: not scanning " + file + " (ro.fyt.oem.skip_apps)");
++                continue;
++            }
+             if ((scanFlags & SCAN_DROP_CACHE) != 0) {
+                 final PackageCacher cacher = new PackageCacher(mPm.getCacheDir(),
+                         mPm.mPackageParserCallback);
