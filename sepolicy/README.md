@@ -17,7 +17,9 @@ Nothing here has been built or booted; AV-5 is the real policy check.
 | `sepolicy/fyt-variant.mk` | included by fyt-options.mk | validates `FYT_MCU_VARIANT`, `BOARD_BT_PATH_B`; sets `FYT_MCU_PACKAGE` |
 | `sepolicy/sepolicy.mk` | included by BoardConfig.mk | IS §4.1 directory aggregation, variant exclusivity, `@GEN` build stop, `TARGET_FS_CONFIG_GEN` |
 | `sepolicy/system_ext/public/` | `SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS` | `librehu_app`, `i2c4_device`, `fyt_mfi_i2c_device`, `sysfs_librehu_board` |
-| `sepolicy/system_ext/private/` | `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS` | `librehu_app` and `xcertplay_app` rules, `seapp_contexts` |
+| `sepolicy/system_ext/private/` | `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS` | `librehu_app` rules; `seapp_contexts` without an active line |
+| `sepolicy/librehu/system_ext/private/` | only with `FYT_WITH_LIBREHU_SERVICE := true` (PIN-1) | the `librehu_app` seapp line |
+| `sepolicy/xcertplay/system_ext/private/` | in no build until SE-2 (`sepolicy.mk` refuses it) | `xcertplay_app` type and rules, signer-bound seapp line, `mac_permissions.xml`, `keys.conf` ([`xcertplay/README.md`](xcertplay/README.md)) |
 | `sepolicy/vendor/` | `BOARD_VENDOR_SEPOLICY_DIRS` | vendor types, helper domains, AOSP-domain grants, contexts, §4.5 neverallows |
 | `sepolicy/vendor-bt-path-b/` | only with `BOARD_BT_PATH_B := true` | `bt_power` write |
 
@@ -25,8 +27,8 @@ The product side is already wired: `fyt-options.mk` sets one Android-tree direct
 includes `fyt-variant.mk`; `BoardConfig.mk` includes `sepolicy.mk` and adds only the FM fragment (after RD-1);
 `fyt-vendor-files.mk` installs the four rootdir files above; `lineage_ums512_1h10.mk` sets
 `FYT_MCU_VARIANT := default` and `BOARD_BT_PATH_B :=`. `fyt.modules.rc` and `m0/m1/m2.list` are
-`tools/gen-modules-rc.py` outputs staged in `device/fyt/ums512_1h10-kernel/modules/` (bounds 10 s,
-30 s, 30 s); the board `.rc` holds no module load.
+`tools/gen-modules-rc.py` outputs that `tools/stage-kernel.py` writes into
+`device/fyt/ums512_1h10-kernel/modules/` (bounds 10 s, 30 s, 30 s); the board `.rc` holds no module load.
 
 Generating the ueventd file once S-1, SE-1, BT-A1 and BL-1 have records (run in the Android tree, in
 place; V-IN-03 runs inside the generator):
@@ -47,7 +49,7 @@ repeated here (checked by the §4 duplicate scan).
 | Partition | Declared here |
 |---|---|
 | system_ext public | `librehu_app`; `i2c4_device`, `fyt_mfi_i2c_device`; `sysfs_librehu_board` |
-| system_ext private | `xcertplay_app` |
+| system_ext private | `xcertplay_app`, only in the gated `sepolicy/xcertplay/` (SE-2) |
 | vendor | `fyt_deadline`, `fyt_deadline_exec`, `vendor_modprobe_exec`; `vendor_fyt_deadline_prop`; `vendor_prodnv_file`, `fyt_socko_file`; `sysfs_fyt_radio`, `sysfs_fyt_bt_power`, `sysfs_fyt_ioctrl`, `sysfs_rfkill_ttybt`, `sysfs_fyt_mmc_force_ro`; `fyt_ext_bt_tty_device`, `fyt_i2c_other_device`, `fyt_vsp_device`; `fyt_wcn_block_device`, `fyt_prodnv_block_device`, `fyt_socko_block_device`, `fyt_perunit_block_device`, `fyt_protected_block_device` |
 
 | Component | Declares (and labels) |
@@ -79,9 +81,9 @@ grep -rnE --exclude='*.md' --exclude='*.mk' '@GEN:[A-Z0-9-]+:[^@]+@' rootdir sep
 grep -nE '^\s*(wait_for_prop|wait |exec)|^on property:|^\s*write .*(wake_lock|wake_unlock|force_ro)' rootdir/etc/init/hw/*.rc
 ```
 
-Host validators (kernel-5.15/tools; structural only, AV-5 stays the real gate). Results on
-2026-12-09 against the tracked tree, assembled as an Android top (`device/fyt/ums512_1h10` and
-`vendor/librehu/fyt6315/{userspace,tools}` linked in, kernel stage stubbed):
+Host validators (this repository's `tools/`; structural only, AV-5 stays the real gate). Results on
+2026-12-09 against the tracked tree, assembled as an Android top (`device/fyt/ums512_1h10` plus the
+component projects at their `vendor/librehu/<component>` paths, kernel stage stubbed):
 
 | Check | Default | FM-WL1 |
 |---|---|---|
@@ -120,12 +122,12 @@ While one remains, `sepolicy.mk` stops every build variant (no override), and V-
 | H1 | `get_prop` of `vendor_agdsp_prop` and `vendor_fytmcu_prop` for `librehu_app` and `shell` are in vendor policy: those types are vendor-declared, so system_ext policy cannot name them. §4.1 says every `librehu_app`-source rule is system_ext private | init-selinux.md §4.1 |
 | H2 | AOSP has no `vendor_modprobe_exec`; it is declared here with `domain_trans(init, …)` | init-selinux.md §3.1 (note) |
 | H3 | AOSP `wakelock_use()` already grants `sysfs_wake_lock` rw and `block_suspend`, so `fyt_mcu` can write `/sys/power/wake_lock` in the default build too. The FM-WL1 separation therefore rests on the `.rc` and the binary, not on policy; `fm-wl1/` adds nothing beyond `vendor_init` `block_suspend` (vendor_init already has `sysfs_type` rw). §4.4 "write `sysfs_wake_lock` only after FM-WL1" should say this | init-selinux.md §4.4; librehu-fyt-profile.md §5.6 |
-| H4 | The `librehu_app` type/rules stay integration-owned because vendor policy names them. Its exact `isPrivApp=true` seapp line lives in `sepolicy/librehu/system_ext/private` and is assembled only with `FYT_WITH_LIBREHU_SERVICE=true`; `android/librehu/` must not redeclare it | librehu-fyt-profile.md §8 |
+| H4 | The `librehu_app` type/rules stay integration-owned because vendor policy names them. Its exact `isPrivApp=true` seapp line lives in `sepolicy/librehu/system_ext/private` and is assembled only with `FYT_WITH_LIBREHU_SERVICE=true`; the PIN-1 fork's `android/librehu.mk` must not redeclare it | librehu-fyt-profile.md §8 |
 | H5 | The `fyt-ioctrl` directory keeps the generic `sysfs` label so `librehu_app` can reach its files without naming a vendor type. Only `radio`, `amp_mute`, `dsp_reset`, `bt_power`, `uevent`, `driver*` and `power` are typed; `modalias`, `of_node`, `subsystem`, `waiting_for_supplier` stay `sysfs` (IS §4.3 says "everything else" is `sysfs_fyt_ioctrl`) | init-selinux.md §4.3 |
 | H6 | `prodnv` and `socko` are mounted `ro,noload,nofail`: no dirty-journal replay writes either stock partition, and corruption cannot stall framework startup | init-selinux.md §2 |
 | H7 | AOSP labels for `userdata`, `metadata`, `cache`, `misc`, `super` by-name links are added (vold, fs_mgr and lpdump need them); the IS §4.2 table does not list them | init-selinux.md §4.2 |
 | H8 | `service vendor.fyt-deadline` is defined in the board `.rc`; the `fyt-deadline` module must ship no `.rc` (a second definition fails init parsing) | device tree `fyt-deadline/` |
-| H9 | The `xcertplay_app` seapp line waits for the package name (SE-2); the domain compiles but nothing enters it | xcertplay integration |
+| H9 | The CarPlay package is `org.librehu.carplay`, signed with the LibreHU key, so the spec's `seinfo=platform name=<package>` contract would never match, and a name-only line would let any same-named app reach `/dev/i2c-3`. The gated line uses a `librehu_carplay` seinfo that `mac_permissions.xml` binds to the LibreHU signer and that package. The whole `xcertplay_app` policy is out of every build until SE-2 | init-selinux.md §4.4; xcertplay integration |
 | H10 | `fyt-modload` and `fyt-deadline` are defined in the device `Android.bp`, labelled here and covered by host contract tests | device-tree helper owner |
 | H11 | The fail-closed audio and Bluetooth AIDL shells, init files, VINTF fragments and component policy now exist; real transports remain gated | agdsp-audio.md §5; bluetooth.md §8 |
 
@@ -142,7 +144,7 @@ While one remains, `sepolicy.mk` stops every build variant (no override), and V-
 | S-1 | partition numbers, `force_ro` paths (§5) | placeholders |
 | UE-1 | ueventd sysfs rules (`change`/`bind`, `/` in attribute); install location of the path-B file | open; no `.rc` chown fallback |
 | SE-1 | `audcp_boot` ueventd and genfs lines | placeholder |
-| SE-2 | `xcertplay_app` rules and seapp line | seapp line inactive |
+| SE-2 | `sepolicy/xcertplay/` (type, rules, signer-bound seapp line), `FYT_WITH_XCERTPLAY` | refused; not in any build |
 | SE-3 | log check only (all gpiochips labelled by the reversecam component) | no file here |
 | SE-4 | `config.fs` OEM AID name in the permission XML | open; numeric gid fallback |
 | SE-FM1 | `boot_status_prop` read in the fytmcud component | no file here |

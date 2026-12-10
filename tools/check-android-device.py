@@ -1502,7 +1502,8 @@ def main(argv=None):
     gate_defines = {"FYT_MCU_VARIANT", "FYT_FMWL1", "BOARD_BT_PATH_B",
                     "FYT_WITH_FM_RADIO", "FYT_WITH_LIBREHU_SERVICE",
                     "FYT_GATE_REVERSECAM_CAPTURE", "FYT_GATE_REVERSECAM_DISPLAY",
-                    "FYT_GATE_REVERSECAM_EARLY_KMS"}
+                    "FYT_GATE_REVERSECAM_EARLY_KMS", "FYT_WITH_XCERTPLAY", "FYT_PB1_MESA",
+                    "FYT_MINIGBM_MAPPER", "FYT_BUILD_KIND"}
     for d in args.define:
         if "=" not in d:
             ap.error("bad -D %r" % d)

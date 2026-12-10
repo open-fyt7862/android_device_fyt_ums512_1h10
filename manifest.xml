@@ -1,7 +1,8 @@
 <!--
     Device manifest for ums512_1h10 (kernel-5.15/specs/android-vendor.md §2.4; init-selinux.md §5).
 
-    version = libvintf kMetaVersion of the pinned lineage-22.2 tree (8.0; BoardConfig.mk fails the
+    version = libvintf kMetaVersion of the pinned lineage-22.2 tree: 9.0, from
+    system/libvintf/include/vintf/constants.h at AOSP android-15.0.0_r32 (BoardConfig.mk fails the
     build if system/libvintf disagrees). It is not the FCM level. target-level="8" is the FCM level.
 
     Intentionally empty of HALs: every AOSP HAL and both project HALs (vendor.librehu.reversecam,

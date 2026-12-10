@@ -4,5 +4,5 @@
 # are in ../private/librehu_app.te.
 #
 # Declared only here. reverseview is declared by the reversecam component
-# (userspace/reversecam/android/sepolicy/system_ext/public/reverseview.te), not by device policy.
+# (vendor/librehu/reversecam/android/sepolicy/system_ext/public/reverseview.te), not by device policy.
 type librehu_app, domain;

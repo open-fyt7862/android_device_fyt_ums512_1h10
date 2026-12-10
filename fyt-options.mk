@@ -6,62 +6,48 @@
 #
 # Included by device.mk (product config) and BoardConfig.mk (board config); the guard makes the
 # second include a no-op. Every gate switch must be set with `:=` in lineage_ums512_1h10.mk,
-# never from the environment or the command line, so a build's options are visible in git.
+# never from the environment, the command line or fyt-config.local.mk, so a build's options are
+# visible in git. The switch list and the candidate/release records are in fyt-unit.mk.
 #
 
 ifndef FYT_OPTIONS_MK_INCLUDED
 FYT_OPTIONS_MK_INCLUDED := true
 
 # -----------------------------------------------------------------------------
-# Tree locations (inside the lineage-22.2 tree; prepared by the Android sync step, never by repo)
+# Tree locations (projects of manifests/local_manifest.xml, or of a release manifest from
+# tools/release-manifest.py). Build tools live in this device repository; every owned userspace
+# component is its own project in the Android tree. Nothing is copied in from the parent repository.
 # -----------------------------------------------------------------------------
-# FYT_SRC_DIR holds optional copied integration sources (LibreHU-service only after PIN-1).
-# Build tools live in this device repository. Owned userspace components are separate projects in the Android tree.
 FYT_DEVICE_PATH := device/fyt/ums512_1h10
 include $(FYT_DEVICE_PATH)/fyt-unit.mk
-FYT_SRC_DIR := vendor/librehu/fyt6315
 FYT_FYTMCUD_DIR := vendor/librehu/fytmcud
 FYT_REVERSECAM_DIR := vendor/librehu/reversecam
 FYT_AGDSPD_DIR := vendor/librehu/agdspd
 FYT_AUDIO_HAL_DIR := vendor/librehu/fyt-audio-hal
 FYT_BLUETOOTH_HAL_DIR := vendor/librehu/fyt-bluetooth-hal
 FYT_TOOLS_DIR := $(FYT_DEVICE_PATH)/tools
-FYT_LIBREHU_DIR := $(FYT_SRC_DIR)/librehu
+# LibreHU-service fork checkout (PIN-1). manifests/local_manifest.xml adds the project only with its
+# fork commit; the fork provides android/librehu.mk.
+FYT_LIBREHU_DIR := external/LibreHU-service
 
-# Kernel artefacts staged from ~/k515 (LineageOS "<device>-kernel" convention):
+# Kernel artefacts, written only by tools/stage-kernel.py from explicit kernel build outputs
+# (LineageOS "<device>-kernel" convention; never synced by repo):
 #   Image.reloc                 mkshim.py output (boot-image.md §3)
 #   dtb/$(FYT_UNIT_DTB)          the selected unit's only product DTB
-#   modules/*.ko                every vendor module (android-vendor.md §3)
-#   modules/{m0,m1,m2}.list     gen-modules-rc.py output
-#   modules/fyt.modules.rc      gen-modules-rc.py output
+#   modules/*.ko                every vendor module (android-vendor.md §3), flat
+#   modules/{m0,m1,m2}.list     this tree's tools/gen-modules-rc.py output
+#   modules/fyt.modules.rc      this tree's tools/gen-modules-rc.py output
+#   fyt-kernel-stage.sha256     SHA256 manifest of all of the above plus the device tools used
+# BoardConfig.mk verifies the manifest at configuration time; fyt-bootimg.mk again before packing.
 FYT_KERNEL_STAGE := device/fyt/ums512_1h10-kernel
+FYT_KERNEL_STAGE_MANIFEST := $(FYT_KERNEL_STAGE)/fyt-kernel-stage.sha256
+FYT_STAGE_KERNEL := $(FYT_TOOLS_DIR)/stage-kernel.py
+FYT_KERNEL_STAGE_VERIFY_CMD := python3 $(FYT_STAGE_KERNEL) verify --stage $(FYT_KERNEL_STAGE) \
+    --device $(FYT_DEVICE_PATH) --unit $(FYT_UNIT)
 
-# Stock configuration inputs are unit-scoped by fyt-unit.mk and never committed with private bytes.
-
-# -----------------------------------------------------------------------------
-# Helpers
-# -----------------------------------------------------------------------------
-# Each helper is a no-op when expanded without an argument, so tools that expand every variable
-# (tools/check-android-device.py) do not trip the $(error) inside it.
-#
-# $(call fyt-require-bool,VAR): VAR set in a makefile (not env/command line) to true or false.
-fyt-require-bool = $(if $(1),$(strip \
-  $(if $(filter file override,$(origin $(1))),,\
-    $(error fyt: $(1) must be set with := in lineage_ums512_1h10.mk (origin: $(origin $(1))))) \
-  $(if $(filter true false,$($(1))),,\
-    $(error fyt: $(1) must be true or false, got '$($(1))'))))
-
-# $(call fyt-require-defined,VAR): VAR set in a makefile (may be empty).
-fyt-require-defined = $(if $(1),$(strip \
-  $(if $(filter file override,$(origin $(1))),,\
-    $(error fyt: $(1) must be set with := in lineage_ums512_1h10.mk (origin: $(origin $(1)))))))
-
-# $(call fyt-require-file,PATH,WHY) / $(call fyt-require-dir,PATH,WHY): fail when missing.
-fyt-require-file = $(if $(1),$(if $(wildcard $(1)),,$(error fyt: missing file $(1) ($(2)))))
-fyt-require-dir = $(if $(1),$(if $(wildcard $(1)/.),,$(error fyt: missing directory $(1) ($(2)))))
-
-# $(call fyt-require-empty,VAR,WHY): a package list that its gate leaves off must be empty.
-fyt-require-empty = $(if $(1),$(if $(strip $($(1))),$(error fyt: $(1) must be empty ($(2)))))
+# Android source patches (patches/series.lock). BoardConfig.mk verifies the recorded result trees.
+FYT_PATCH_TOOL := $(FYT_DEVICE_PATH)/patches/apply.py
+FYT_PATCH_VERIFY_CMD := python3 $(FYT_PATCH_TOOL) verify --top .
 
 # -----------------------------------------------------------------------------
 # Build variant (android-vendor.md §1: userdebug for AN-1, user for AN-2 and release)
@@ -69,29 +55,38 @@ fyt-require-empty = $(if $(1),$(if $(strip $($(1))),$(error fyt: $(1) must be em
 ifeq ($(filter user userdebug,$(TARGET_BUILD_VARIANT)),)
 $(error fyt: TARGET_BUILD_VARIANT '$(TARGET_BUILD_VARIANT)' is not supported; use user or userdebug (no eng; boot-image.md §5.2 has no eng bootargs profile))
 endif
+ifeq ($(FYT_BUILD_KIND),release)
+ifneq ($(TARGET_BUILD_VARIANT),user)
+$(error fyt: FYT_BUILD_KIND := release builds only TARGET_BUILD_VARIANT=user)
+endif
+endif
 
 # -----------------------------------------------------------------------------
-# Gate switches (all explicit; defaults live in lineage_ums512_1h10.mk)
+# Gate switches (all explicit; defaults live in lineage_ums512_1h10.mk; list in fyt-unit.mk)
 # -----------------------------------------------------------------------------
-FYT_BOOL_OPTIONS := \
-    FYT_WITH_FM_RADIO \
-    FYT_WITH_LIBREHU_SERVICE \
-    FYT_GATE_REVERSECAM_CAPTURE \
-    FYT_GATE_REVERSECAM_DISPLAY \
-    FYT_GATE_REVERSECAM_EARLY_KMS
-FYT_LIST_OPTIONS := \
-    FYT_MCU_VARIANT \
-    BOARD_BT_PATH_B \
-    FYT_MINIGBM_MAPPER \
-    FYT_FM_HAL_DIR \
-    FYT_FM_PACKAGES
-
 $(foreach v,$(FYT_BOOL_OPTIONS),$(call fyt-require-bool,$(v)))
 $(foreach v,$(FYT_LIST_OPTIONS),$(call fyt-require-defined,$(v)))
 
 # PB-1 (android-vendor.md §2.1): stable-C mapper 5.0 if the pinned minigbm provides it, else HIDL 4.0.
 ifeq ($(filter stablec hidl4,$(FYT_MINIGBM_MAPPER)),)
 $(error fyt: FYT_MINIGBM_MAPPER must be stablec or hidl4, got '$(FYT_MINIGBM_MAPPER)')
+endif
+
+# PB-1 Mesa experiment (android-vendor.md §2.1; manifests/README.md):
+#   aosp      lineage-22.2's own external/mesa3d (AOSP android-15.0.0_r32,
+#             6104692788411f58d303aa86923a9ff6ecaded22). It keeps every AOSP Soong module the tree
+#             expects (mesa_*, gfxstream guest Vulkan) but has no android/Android.mk, so it builds no
+#             Panfrost GLES: no Mesa package or BOARD_MESA3D_* value is set. This is the PB-1 fallback
+#             and the state of the first `m nothing`.
+#   panfrost  manifests/experiments/pb1-mesa-panfrost.xml adds freedesktop Mesa 65315b54f0d5 at
+#             $(FYT_MESA_PANFROST_DIR), beside the untouched AOSP project. Its android/Android.mk builds
+#             the Panfrost GLES modules with BOARD_MESA3D_USES_MESON_BUILD.
+FYT_MESA_PANFROST_DIR := external/mesa3d-panfrost
+ifeq ($(filter aosp panfrost,$(FYT_PB1_MESA)),)
+$(error fyt: FYT_PB1_MESA must be aosp or panfrost, got '$(FYT_PB1_MESA)')
+endif
+ifeq ($(FYT_PB1_MESA),panfrost)
+$(call fyt-require-file,$(FYT_MESA_PANFROST_DIR)/android/Android.mk,PB-1 experiment manifest manifests/experiments/pb1-mesa-panfrost.xml)
 endif
 
 # FM-WL1 and Bluetooth path: sepolicy/fyt-variant.mk validates FYT_MCU_VARIANT (default|fmwl1) and
@@ -118,6 +113,16 @@ endif
 ifneq ($(FYT_GATE_REVERSECAM_DISPLAY),true)
 $(error fyt: user build blocked until RV-SF1/RV-PM1 enable reverse-camera display)
 endif
+ifneq ($(FYT_PB1_MESA),panfrost)
+$(error fyt: user build blocked until PB-1 selects FYT_PB1_MESA := panfrost (no GLES driver otherwise))
+endif
+endif
+
+# CarPlay (LibreHU-xcertplay-app, package org.librehu.carplay, signed with the LibreHU key, not the
+# platform key). Gate SE-2 records the release signer and the G-CP-3 rule set; until then neither the
+# app project, its package nor its policy (sepolicy/xcertplay/) is part of any build.
+ifeq ($(FYT_WITH_XCERTPLAY),true)
+$(error fyt: FYT_WITH_XCERTPLAY := true is blocked until SE-2 records the org.librehu.carplay release signer (sepolicy/xcertplay/README.md))
 endif
 
 # FM radio (RD-1, init-selinux.md §4.6; radio-hal/INTERFACES.md §7). Off until the 5.15 owner
@@ -152,8 +157,29 @@ $(call fyt-require-file,$(FYT_REVERSECAM_ADAPTERS_MK),reverse-camera adapter con
 include $(FYT_REVERSECAM_ADAPTERS_MK)
 
 # LibreHU-service (PIN-1, build-and-validation.md §3): not in the build until the fork commit is
-# pinned. Its product makefile comes from kernel-5.15/android/librehu/.
+# pinned. Its product makefile is the fork's own android/librehu.mk.
 FYT_LIBREHU_APP_MODULE := LibreHuService
-FYT_LIBREHU_PRODUCT_MK := $(FYT_LIBREHU_DIR)/librehu.mk
+FYT_LIBREHU_PRODUCT_MK := $(FYT_LIBREHU_DIR)/android/librehu.mk
+
+# -----------------------------------------------------------------------------
+# Private stock inputs (vendor/fyt/ums512_1h10, android-vendor.md §4). The Marlin3 Bluetooth files
+# are needed only on Bluetooth path A. The vendor verifier is called with exactly
+#   verify-files.py --unit <unit> [--bluetooth-path-a] --stock-build <value>
+# by BoardConfig.mk (configuration time) and Android.mk (before the files are installed).
+# -----------------------------------------------------------------------------
+FYT_STOCK_FILES := \
+    etc/wifi_board_config.ini \
+    etc/wifi_board_config_aa.ini
+ifneq ($(BOARD_BT_PATH_B),true)
+FYT_STOCK_FILES += \
+    etc/bluetooth/bt_configure_pskey.ini \
+    etc/bluetooth/bt_configure_pskey_aa.ini \
+    etc/bluetooth/bt_configure_rf.ini \
+    etc/bluetooth/bt_configure_rf_aa.ini
+endif
+FYT_VENDOR_VERIFY := vendor/fyt/ums512_1h10/verify-files.py
+FYT_VENDOR_VERIFY_ARGS := --unit $(FYT_UNIT) $(if $(filter true,$(BOARD_BT_PATH_B)),,--bluetooth-path-a) \
+    --stock-build $(FYT_UNIT_STOCK_BUILD)
+FYT_VENDOR_VERIFY_CMD := python3 $(FYT_VENDOR_VERIFY) $(FYT_VENDOR_VERIFY_ARGS)
 
 endif # FYT_OPTIONS_MK_INCLUDED

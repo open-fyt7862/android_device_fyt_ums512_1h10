@@ -1,0 +1,5 @@
+# Gated with FYT_WITH_XCERTPLAY (SE-2). org.librehu.carplay is signed with the LibreHU key, not the
+# platform key, so seinfo=platform would never match. The line binds the package name to the seinfo
+# that mac_permissions.xml gives only to that signer and package; a same-named app from another signer
+# stays in untrusted_app.
+user=_app seinfo=librehu_carplay name=org.librehu.carplay domain=xcertplay_app type=app_data_file levelFrom=all

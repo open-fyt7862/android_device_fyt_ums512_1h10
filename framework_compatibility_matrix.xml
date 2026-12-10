@@ -3,7 +3,7 @@
     HALs outside the AOSP matrices (init-selinux.md §5; android-vendor.md §2.2, V-AV-05).
 
     This file: vendor.librehu.fytmcu. The second project HAL, vendor.librehu.reversecam, comes from the
-    component's userspace/reversecam/android/hal/vendor.librehu.reversecam.fcm.xml, which BoardConfig.mk
+    component's own vendor/librehu/reversecam/android/hal/vendor.librehu.reversecam.fcm.xml, which BoardConfig.mk
     lists next to this file; assemble_vintf merges both into the one device matrix. Neither file may
     repeat the other's entry.
 
@@ -12,7 +12,7 @@
     vendor.librehu.reversecam.fcm.a16.xml for the reverse HAL.
 
     android.hardware.broadcastradio is in the AOSP framework matrices and needs no entry here.
-    version = libvintf kMetaVersion of the pinned tree (checked in BoardConfig.mk).
+    version = libvintf kMetaVersion of the pinned tree, 9.0 (checked in BoardConfig.mk).
 -->
 <compatibility-matrix version="9.0" type="framework">
     <hal format="aidl" optional="true">

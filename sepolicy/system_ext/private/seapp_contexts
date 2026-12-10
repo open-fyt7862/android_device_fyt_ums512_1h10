@@ -1,6 +1,4 @@
-# init-selinux.md §4.4. LibreHU-service's seapp line lives in
-# sepolicy/librehu/system_ext/private and is assembled only after PIN-1.
-
-# xcertplay_app: enabled when gate SE-2 records the CarPlay app's package name (G-CP-3).
-# Contract (init-selinux.md §4.4): seinfo=platform name=<package> domain=xcertplay_app; the user= and
-# type= fields are set with the package from the app's manifest, not here.
+# init-selinux.md §4.4. This file has no active line. The two app domains enter only from gated
+# directories:
+#   librehu_app    sepolicy/librehu/system_ext/private, only after PIN-1
+#   xcertplay_app  sepolicy/xcertplay/system_ext/private, only after SE-2 (signer-bound seinfo)

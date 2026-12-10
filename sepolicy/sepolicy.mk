@@ -79,6 +79,11 @@ else
   endif
 endif
 
+# CarPlay (SE-2): sepolicy/xcertplay/ is staged for review and in no build until SE-2 (sepolicy/xcertplay/README.md).
+ifneq ($(filter %/sepolicy/xcertplay/system_ext/private,$(SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS) $(SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS) $(BOARD_VENDOR_SEPOLICY_DIRS)),)
+  $(error sepolicy.mk: xcertplay policy listed before SE-2)
+endif
+
 # ---- Mutually exclusive variants -----------------------------------------------------------------
 FYT_FMWL1_SEPOLICY_DIR := $(FYT_FYTMCUD_DIR)/android/sepolicy/fm-wl1
 ifeq ($(FYT_MCU_VARIANT),fmwl1)

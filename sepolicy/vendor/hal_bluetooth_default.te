@@ -1,5 +1,5 @@
 # Bluetooth HAL android.hardware.bluetooth-service.fyt on path A (bluetooth.md §7; init-selinux.md §4.4).
-# Device-resource grants only; the HAL's own rules come with its component (userspace/bluetooth-hal/).
+# Device-resource grants only; the HAL's own rules come with its component (vendor/librehu/fyt-bluetooth-hal/android/sepolicy/vendor/).
 # The bt_power write is path B only, in ../vendor-bt-path-b/.
 
 # /dev/ttyBT0 (Marlin3 HCI).

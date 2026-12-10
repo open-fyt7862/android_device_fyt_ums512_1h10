@@ -10,7 +10,7 @@
 #
 
 # -----------------------------------------------------------------------------
-# Graphics: drm_hwcomposer HWC3 + minigbm + Mesa Panfrost (G-1, G-2, G-4, PB-1)
+# Graphics: drm_hwcomposer HWC3 + minigbm + Mesa Panfrost behind PB-1 (G-1, G-2, G-4, PB-1)
 # -----------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     android.hardware.composer.hwc3-service.drm \
@@ -22,15 +22,19 @@ else
 PRODUCT_PACKAGES += android.hardware.graphics.mapper@4.0-impl.minigbm
 endif
 
-# Mesa module names as defined by android/Android.mk at the Mesa pin 65315b54f0d5 (GLES only, no Vulkan).
-PRODUCT_PACKAGES += \
+# Mesa GLES only with the PB-1 experiment (FYT_PB1_MESA := panfrost). Module names as defined by
+# android/Android.mk at the freedesktop pin 65315b54f0d5 (GLES only, no Vulkan). The `aosp` fallback,
+# lineage-22.2's own external/mesa3d, defines none of them, so nothing is listed there.
+FYT_MESA_PACKAGES := \
     libEGL_mesa \
     libGLESv1_CM_mesa \
     libGLESv2_mesa \
     libgallium_dri
-
+ifeq ($(FYT_PB1_MESA),panfrost)
+PRODUCT_PACKAGES += $(FYT_MESA_PACKAGES)
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.egl=mesa
+endif
 
 # -----------------------------------------------------------------------------
 # Audio and Bluetooth
@@ -63,7 +67,11 @@ PRODUCT_PACKAGES += \
     com.android.hardware.gatekeeper.nonsecure
 
 # -----------------------------------------------------------------------------
-# Platform HALs (AOSP examples; light from sprd-oss-devs, namespace hardware/sprd)
+# Platform HALs. AOSP examples, plus android.hardware.light-service.sprd: the only module used from
+# hardware/sprd (sprd-oss-devs 6393a7a3b470). That pin's Soong namespace also holds the unused HIDL
+# package vendor.fpsensor.hardware.fpsensorhidlsvc@2.0; its root Android.mk, enabled by the namespace
+# below, defines the Android.mk-only static library lib_driver_cmd_sprdwl, which nothing selects
+# (BOARD_WPA_SUPPLICANT_PRIVATE_LIB stays unset; BoardConfig.mk Wi-Fi block).
 # -----------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     android.hardware.health-service.example \

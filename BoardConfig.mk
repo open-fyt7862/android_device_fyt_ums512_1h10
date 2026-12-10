@@ -40,10 +40,17 @@ TARGET_BOOTLOADER_BOARD_NAME := ums512_1h10
 TARGET_NO_BOOTLOADER := true
 
 # -----------------------------------------------------------------------------
-# Kernel (prebuilt from ~/k515, staged in FYT_KERNEL_STAGE; build-and-validation.md §4.2-§4.5)
+# Kernel: prebuilt artefacts staged in FYT_KERNEL_STAGE by tools/stage-kernel.py from explicit
+# kernel build outputs (build-and-validation.md §4.2-§4.5). The stage is accepted only while its
+# SHA256 manifest matches every staged byte, the selected unit and this tree's gen/check tools.
 # -----------------------------------------------------------------------------
-$(call fyt-require-file,$(FYT_KERNEL_STAGE)/Image.reloc,mkshim.py output of the fyt kernel build)
-$(call fyt-require-file,$(FYT_KERNEL_STAGE)/dtb/$(FYT_UNIT_DTB),DTB of the fyt kernel build)
+$(call fyt-require-file,$(FYT_STAGE_KERNEL),kernel staging tool)
+$(call fyt-require-file,$(FYT_KERNEL_STAGE_MANIFEST),written by tools/stage-kernel.py stage)
+ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-run-check,kernel stage verification ($(FYT_KERNEL_STAGE_VERIFY_CMD)),$(FYT_KERNEL_STAGE_VERIFY_CMD))
+endif
+$(call fyt-require-file,$(FYT_KERNEL_STAGE)/Image.reloc,mkshim.py output staged by tools/stage-kernel.py)
+$(call fyt-require-file,$(FYT_KERNEL_STAGE)/dtb/$(FYT_UNIT_DTB),unit DTB staged by tools/stage-kernel.py)
 ifneq ($(wildcard $(FYT_KERNEL_STAGE)/dtb/*.dtb),$(FYT_KERNEL_STAGE)/dtb/$(FYT_UNIT_DTB))
 $(error fyt: $(FYT_KERNEL_STAGE)/dtb/ must hold exactly $(FYT_UNIT_DTB))
 endif
@@ -114,11 +121,14 @@ BOARD_HOSTAPD_DRIVER := NL80211
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 
 # -----------------------------------------------------------------------------
-# Graphics: Mesa Panfrost GLES only, 32- and 64-bit (G-2, PB-1)
+# Graphics: Mesa Panfrost GLES only, 32- and 64-bit (G-2), only in the PB-1 experiment. With the
+# `aosp` fallback no BOARD_MESA3D_* value is set (fyt-options.mk explains both values).
 # -----------------------------------------------------------------------------
+ifeq ($(FYT_PB1_MESA),panfrost)
 BOARD_MESA3D_USES_MESON_BUILD := true
 BOARD_MESA3D_GALLIUM_DRIVERS := panfrost
 BOARD_MESA3D_VULKAN_DRIVERS :=
+endif
 
 # -----------------------------------------------------------------------------
 # VINTF (android-vendor.md §2.4; init-selinux.md §5)
@@ -178,6 +188,36 @@ endif
 # -----------------------------------------------------------------------------
 # Final product checks (PRODUCT_* are resolved before board config). Fail closed.
 # -----------------------------------------------------------------------------
+# Candidate/release: the gate values must still equal fyt-build.mk's record after every makefile ran.
+ifneq ($(FYT_BUILD_KIND),developer)
+$(call fyt-check-recorded-options)
+endif
+
+# Android source patches: every patched project must be exactly at its recorded result tree
+# (patches/series.lock), applied by patches/apply.sh.
+$(call fyt-require-file,$(FYT_PATCH_TOOL),patch tool)
+ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-run-check,Android patch verification ($(FYT_PATCH_VERIFY_CMD)),$(FYT_PATCH_VERIFY_CMD))
+endif
+
+# Private stock inputs: present, pinned and byte-identical for this unit, stock build and
+# Bluetooth path. Android.mk repeats the check before the files are installed.
+$(call fyt-require-file,$(FYT_VENDOR_VERIFY),vendor private-input verifier)
+ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-run-check,private-input verification ($(FYT_VENDOR_VERIFY_CMD)),$(FYT_VENDOR_VERIFY_CMD))
+endif
+
+# PB-1: Mesa packages and board values only with the experiment.
+ifeq ($(FYT_PB1_MESA),panfrost)
+ifneq ($(filter-out $(PRODUCT_PACKAGES),$(FYT_MESA_PACKAGES)),)
+$(error fyt: PB-1 panfrost selected but Mesa packages are missing: $(filter-out $(PRODUCT_PACKAGES),$(FYT_MESA_PACKAGES)))
+endif
+else
+ifneq ($(filter $(FYT_MESA_PACKAGES),$(PRODUCT_PACKAGES)),)
+$(error fyt: Mesa GLES packages listed with FYT_PB1_MESA := aosp: $(filter $(FYT_MESA_PACKAGES),$(PRODUCT_PACKAGES)))
+endif
+endif
+
 # Product makefiles are imported in isolated scopes, so signing-key checks belong here after the
 # merged PRODUCT_DEFAULT_DEV_CERTIFICATE is visible, not in device.mk/fyt-options.mk.
 ifeq ($(TARGET_BUILD_VARIANT),user)

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    PB-1 experiment: freedesktop Mesa with Panfrost GLES (G-2). Use only after the first `m nothing` has
+    passed with manifests/local_manifest.xml alone (manifests/README.md, "PB-1 Mesa experiment").
+
+    This adds Mesa at external/mesa3d-panfrost and leaves lineage-22.2's own external/mesa3d project
+    (AOSP android-15.0.0_r32, 6104692788411f58d303aa86923a9ff6ecaded22) untouched. That project defines
+    the AOSP Soong modules the tree expects (mesa_* libraries and headers, gfxstream guest Vulkan,
+    vulkan.ranchu). The freedesktop pin has no Android.bp, only android/Android.mk, so replacing the
+    AOSP project would remove those modules. The two never define the same module name.
+
+    Pair it with FYT_PB1_MESA := panfrost in lineage_ums512_1h10.mk. Fallback when the pin fails: drop
+    this file and set FYT_PB1_MESA := aosp. The fallback has no android/Android.mk and builds no Panfrost
+    GLES, so G-2 stays open until a Mesa revision passes PB-1.
+-->
+<manifest>
+  <remote name="fyt-fdo" fetch="https://gitlab.freedesktop.org/" />
+
+  <project path="external/mesa3d-panfrost" name="mesa/mesa" remote="fyt-fdo"
+           revision="65315b54f0d58875e756846ba6a3fca8816b77b0" upstream="main" />
+</manifest>

@@ -9,10 +9,11 @@
 # -----------------------------------------------------------------------------
 # Kernel module groups (android-vendor.md §3; init-selinux.md §3.2). The .ko files themselves are
 # BOARD_VENDOR_KERNEL_MODULES (BoardConfig.mk). fyt-modload reads /vendor/lib/modules/<list>.
+# All of them are tools/stage-kernel.py outputs, covered by $(FYT_KERNEL_STAGE_MANIFEST).
 # -----------------------------------------------------------------------------
 FYT_MODULE_LISTS := m0.list m1.list m2.list
 $(foreach f,$(FYT_MODULE_LISTS) fyt.modules.rc,\
-  $(call fyt-require-file,$(FYT_KERNEL_STAGE)/modules/$(f),gen-modules-rc.py output))
+  $(call fyt-require-file,$(FYT_KERNEL_STAGE)/modules/$(f),tools/stage-kernel.py output))
 
 PRODUCT_COPY_FILES += \
     $(foreach f,$(FYT_MODULE_LISTS),$(FYT_KERNEL_STAGE)/modules/$(f):$(TARGET_COPY_OUT_VENDOR)/lib/modules/$(f)) \
@@ -43,18 +44,15 @@ PRODUCT_COPY_FILES += \
     $(FYT_ROOTDIR)/fstab.ums512_1h10.ramdisk:$(TARGET_COPY_OUT_RAMDISK)/fstab.ums512_1h10
 
 # -----------------------------------------------------------------------------
-# Stock files, byte-identical (android-vendor.md §4; hashes checked by V-AV-04). Nothing else from
-# the stock vendor image. Partition firmware (wcnmodem, gnssmodem, l_agdsp) is read in place.
+# Stock files, byte-identical (android-vendor.md §4; hashes in the vendor unit's
+# private-inputs.json, checked by verify-files.py from BoardConfig.mk and Android.mk). FYT_STOCK_FILES
+# (fyt-options.mk) holds the Bluetooth files only on path A. Nothing else from the stock vendor
+# image. Partition firmware (wcnmodem, gnssmodem, l_agdsp) is read in place.
 # -----------------------------------------------------------------------------
-FYT_STOCK_FILES := \
-    etc/wifi_board_config.ini \
-    etc/wifi_board_config_aa.ini \
-    etc/bluetooth/bt_configure_pskey.ini \
-    etc/bluetooth/bt_configure_pskey_aa.ini \
-    etc/bluetooth/bt_configure_rf.ini \
-    etc/bluetooth/bt_configure_rf_aa.ini
+$(call fyt-require-file,$(FYT_VENDOR_VERIFY),vendor private-input verifier)
+$(call fyt-require-file,$(FYT_UNIT_VENDOR_DIR)/private-inputs.json,vendor private-input manifest of $(FYT_UNIT))
 $(foreach f,$(FYT_STOCK_FILES),\
-  $(call fyt-require-file,$(FYT_STOCK_FILES_DIR)/vendor/$(f),stock file extracted from work/kernel-5.15/stock-files/))
+  $(call fyt-require-file,$(FYT_STOCK_FILES_DIR)/vendor/$(f),private stock input; see the vendor repository README))
 
 PRODUCT_COPY_FILES += \
     $(foreach f,$(FYT_STOCK_FILES),$(FYT_STOCK_FILES_DIR)/vendor/$(f):$(TARGET_COPY_OUT_VENDOR)/$(f))

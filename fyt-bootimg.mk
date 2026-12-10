@@ -52,11 +52,15 @@ $(FYT_BOOTIMG_RDTBO): $(FYT_MKDTBO_EMPTY) $(FYT_CHECK_BOOTIMG)
 
 # The packer runs every check-bootimg.py rule before writing; the explicit check afterwards adds the
 # embedded-DTB rules (V-BI-12, V-BI-13) and the partition image rule (V-BI-06).
+# The kernel stage is verified again here: its bytes may have changed after configuration.
 $(INSTALLED_BOOTIMAGE_TARGET): PRIVATE_PROFILE := $(FYT_BOOTARGS_PROFILE)
 $(INSTALLED_BOOTIMAGE_TARGET): PRIVATE_PART := $(FYT_BOOT_PART_IMAGE)
+$(INSTALLED_BOOTIMAGE_TARGET): PRIVATE_STAGE_VERIFY := $(FYT_KERNEL_STAGE_VERIFY_CMD)
 $(INSTALLED_BOOTIMAGE_TARGET): $(INSTALLED_KERNEL_TARGET) $(INSTALLED_RAMDISK_TARGET) \
-        $(FYT_BOOTIMG_DTB) $(FYT_BOOTIMG_RDTBO) $(FYT_BOOTIMG_TOOLS)
+        $(FYT_BOOTIMG_DTB) $(FYT_BOOTIMG_RDTBO) $(FYT_BOOTIMG_TOOLS) \
+        $(FYT_STAGE_KERNEL) $(FYT_KERNEL_STAGE_MANIFEST)
 	$(call pretty,"Target boot image (fyt-mkboot, profile $(PRIVATE_PROFILE)): $@")
+	$(hide) $(PRIVATE_STAGE_VERIFY)
 	$(hide) mkdir -p $(dir $@) $(dir $(PRIVATE_PART))
 	$(hide) $(FYT_BOOTIMG_PY) $(FYT_MKBOOT) \
 	    --kernel $(INSTALLED_KERNEL_TARGET) \

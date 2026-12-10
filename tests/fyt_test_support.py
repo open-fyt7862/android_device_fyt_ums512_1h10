@@ -1,0 +1,333 @@
+"""Shared fixtures for the host tests: synthetic kernel artefacts, git projects and an Android-like
+tree that the device makefiles can be evaluated in with GNU make.
+
+Python stdlib, git and GNU make only; writes no bytecode.
+"""
+
+import sys
+
+sys.dont_write_bytecode = True
+
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import shutil  # noqa: E402
+import struct  # noqa: E402
+import subprocess  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, ".."))
+UNIT = "joying-jy-tq160n4g-1"
+DTB_NAME = "ums512-fyt6315.dtb"
+RELEASE = "5.15.148-fyt"
+VERMAGIC = RELEASE + " SMP preempt mod_unload aarch64"
+GIT_ENV = {"GIT_AUTHOR_NAME": "fyt-test", "GIT_AUTHOR_EMAIL": "fyt-test@example.invalid",
+           "GIT_COMMITTER_NAME": "fyt-test", "GIT_COMMITTER_EMAIL": "fyt-test@example.invalid",
+           "GIT_AUTHOR_DATE": "2026-12-09T00:00:00Z", "GIT_COMMITTER_DATE": "2026-12-09T00:00:00Z",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+SYNTHETIC_ORDER = """\
+schema: 1
+groups:
+  m0:
+    - fyt_ioctrl
+  m1:
+    - sprd_sensor
+    - tp2850
+    - ums512-gpu-glue
+  m2:
+    - panfrost
+edges:
+  - sprd_sensor -> tp2850
+  - ums512-gpu-glue -> panfrost
+forbidden:
+  - sample
+"""
+SYNTHETIC_DEP = """\
+kernel/drivers/misc/fyt_ioctrl.ko:
+kernel/drivers/media/sprd_sensor.ko:
+extra/tp2850.ko: kernel/drivers/media/sprd_sensor.ko
+kernel/drivers/gpu/ums512-gpu-glue.ko:
+kernel/drivers/gpu/panfrost.ko: kernel/drivers/gpu/ums512-gpu-glue.ko
+"""
+
+
+def write(path, text, mode=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    data = text.encode("utf-8") if isinstance(text, str) else text
+    with open(path, "wb") as out:
+        out.write(data)
+    if mode is not None:
+        os.chmod(path, mode)
+    return path
+
+
+def sha256(path):
+    with open(path, "rb") as source:
+        return hashlib.sha256(source.read()).hexdigest()
+
+
+# --------------------------------------------------------------------------------------------
+# Kernel artefacts
+
+
+def make_ko(name, vermagic=VERMAGIC, depends=None):
+    """A minimal ELF64 LE AArch64 relocatable with a .modinfo section."""
+    info = ["vermagic=" + vermagic, "name=" + name.replace("-", "_")]
+    if depends is not None:
+        info.append("depends=" + ",".join(depends))
+    modinfo = b"".join(entry.encode() + b"\0" for entry in info)
+    shstrtab = b"\0.modinfo\0.shstrtab\0"
+    modinfo_off = 64
+    shstr_off = modinfo_off + len(modinfo)
+    shoff = (shstr_off + len(shstrtab) + 7) & ~7
+    header = bytearray(64)
+    header[0:4] = b"\x7fELF"
+    header[4], header[5], header[6] = 2, 1, 1
+    struct.pack_into("<HHI", header, 16, 1, 183, 1)
+    struct.pack_into("<Q", header, 40, shoff)
+    struct.pack_into("<HHHHHH", header, 52, 64, 0, 0, 64, 3, 2)
+    body = bytes(header) + modinfo + shstrtab
+    body += b"\0" * (shoff - len(body))
+    sections = [struct.pack("<IIQQQQIIQQ", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                struct.pack("<IIQQQQIIQQ", 1, 1, 2, 0, modinfo_off, len(modinfo), 0, 0, 1, 0),
+                struct.pack("<IIQQQQIIQQ", 10, 3, 0, 0, shstr_off, len(shstrtab), 0, 0, 1, 0)]
+    return body + b"".join(sections)
+
+
+def make_image(release=RELEASE, vermagic=VERMAGIC):
+    data = bytearray(256)
+    data[0x38:0x3C] = b"ARM\x64"
+    data += ("Linux version %s (fyt@build) #1 SMP PREEMPT\0" % release).encode()
+    data += b"\0" + vermagic.encode() + b"\0"
+    return bytes(data)
+
+
+def make_kernel_inputs(base, vermagic=VERMAGIC):
+    """Write Image, Image.reloc, the unit DTB and a module directory; return their paths."""
+    image = write(os.path.join(base, "Image"), make_image())
+    reloc = write(os.path.join(base, "Image.reloc"), b"FYTRELOC" + make_image())
+    dtb = write(os.path.join(base, "dtb", DTB_NAME), b"\xd0\x0d\xfe\xed" + b"\0" * 60)
+    modules = os.path.join(base, "modules")
+    write(os.path.join(modules, "modules.dep"), SYNTHETIC_DEP)
+    for line in SYNTHETIC_DEP.splitlines():
+        rel = line.split(":", 1)[0]
+        deps = [os.path.basename(d)[:-3].replace("-", "_") for d in line.split(":", 1)[1].split()]
+        name = os.path.basename(rel)[:-3]
+        write(os.path.join(modules, rel), make_ko(name, vermagic, deps or None))
+    return {"image": image, "reloc": reloc, "dtb": dtb, "modules": modules}
+
+
+def copy_device(dest, order=SYNTHETIC_ORDER):
+    """Copy this device repository (tracked layout, no .git) and use a small module order."""
+    shutil.copytree(ROOT, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc",
+                                                              "fyt-config.local.mk"))
+    if order is not None:
+        write(os.path.join(dest, "modules", "module-order.yaml"), order)
+    return dest
+
+
+def run_tool(path, *args, cwd=None):
+    return subprocess.run([sys.executable, path, *args], capture_output=True, text=True, cwd=cwd,
+                          env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+
+
+# --------------------------------------------------------------------------------------------
+# git
+
+
+def git(repo, *args, check=True):
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                            env=dict(os.environ, **GIT_ENV))
+    if check and result.returncode:
+        raise AssertionError("git %s failed: %s" % (" ".join(args), result.stderr))
+    return result.stdout.strip()
+
+
+def init_repo(repo, files):
+    os.makedirs(repo, exist_ok=True)
+    git(repo, "init", "-q")
+    for rel, text in files.items():
+        write(os.path.join(repo, rel), text)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "input")
+    return git(repo, "rev-parse", "HEAD")
+
+
+def make_patch(repo, edits):
+    """Return the patch text for `edits` ({path: new text}) against HEAD, leaving the repo clean."""
+    for rel, text in edits.items():
+        write(os.path.join(repo, rel), text)
+    git(repo, "add", "-A")
+    patch = git(repo, "diff", "--cached", "--full-index") + "\n"
+    git(repo, "reset", "-q", "--hard", "HEAD")
+    return patch
+
+
+# --------------------------------------------------------------------------------------------
+# Synthetic Android tree for GNU make
+
+
+DRIVER_MK = """\
+SRC_TARGET_DIR := build/make/target
+TARGET_COPY_OUT_VENDOR := vendor
+TARGET_COPY_OUT_SYSTEM_EXT := system_ext
+TARGET_COPY_OUT_PRODUCT := product
+TARGET_COPY_OUT_RAMDISK := ramdisk
+inherit-product = $(if $(wildcard $(strip $(1))),$(eval include $(strip $(1))))
+include device/fyt/ums512_1h10/lineage_ums512_1h10.mk
+include device/fyt/ums512_1h10/BoardConfig.mk
+$(info FYTVAR FYT_UNIT=$(FYT_UNIT))
+$(info FYTVAR FYT_BUILD_KIND=$(FYT_BUILD_KIND))
+$(info FYTVAR PRODUCT_PACKAGES=$(strip $(PRODUCT_PACKAGES)))
+$(info FYTVAR PRODUCT_COPY_FILES=$(strip $(PRODUCT_COPY_FILES)))
+$(info FYTVAR BOARD_MESA3D_GALLIUM_DRIVERS=$(BOARD_MESA3D_GALLIUM_DRIVERS))
+$(info FYTVAR BOARD_VENDOR_KERNEL_MODULES=$(BOARD_VENDOR_KERNEL_MODULES))
+$(info FYTVAR SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS=$(strip $(SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS)))
+$(info FYTVAR FYT_VENDOR_VERIFY_ARGS=$(strip $(FYT_VENDOR_VERIFY_ARGS)))
+.PHONY: all
+all:
+\t@echo FYT_CONFIG_OK
+"""
+
+ADAPTERS_MK = """\
+REVERSECAM_CAPTURE_ADAPTER_MODULE := vendor.librehu.reversecam-service_dcam
+REVERSECAM_DISPLAY_ADAPTER_MODULE := reverseview_sf
+REVERSECAM_ADAPTER_PACKAGES :=
+ifeq ($(REVERSECAM_GATE_CAPTURE),true)
+$(error reversecam: capture adapter not available)
+endif
+"""
+
+# Records every call and verifies the private inputs listed in private-inputs.json (sha256 only).
+VENDOR_VERIFY_STUB = r'''#!/usr/bin/env python3
+import hashlib, json, os, sys
+root = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(root, "calls.log"), "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+args = sys.argv[1:]
+if len(args) not in (4, 5) or args[0] != "--unit" or args[-2] != "--stock-build" or (
+        len(args) == 5 and args[2] != "--bluetooth-path-a"):
+    sys.exit("usage: verify-files.py --unit <unit> [--bluetooth-path-a] --stock-build <value>")
+unit, stock, path_a = args[1], args[-1], len(args) == 5
+manifest = json.load(open(os.path.join(root, "units", unit, "private-inputs.json")))
+assert manifest["stockBuild"] == stock, "stock build"
+bad = []
+for rel, record in sorted(manifest["files"].items()):
+    if record["requiredWhen"] == "bluetooth-path-a" and not path_a:
+        continue
+    try:
+        data = open(os.path.join(root, "units", unit, "proprietary", rel), "rb").read()
+    except OSError:
+        bad.append(rel + ": missing"); continue
+    if hashlib.sha256(data).hexdigest() != record["sha256"]:
+        bad.append(rel + ": wrong bytes")
+if bad:
+    sys.exit("FAIL: " + "; ".join(bad))
+print("private inputs verified")
+'''
+
+STOCK_FILES = {
+    "vendor/etc/wifi_board_config.ini": "always",
+    "vendor/etc/wifi_board_config_aa.ini": "always",
+    "vendor/etc/bluetooth/bt_configure_pskey.ini": "bluetooth-path-a",
+    "vendor/etc/bluetooth/bt_configure_pskey_aa.ini": "bluetooth-path-a",
+    "vendor/etc/bluetooth/bt_configure_rf.ini": "bluetooth-path-a",
+    "vendor/etc/bluetooth/bt_configure_rf_aa.ini": "bluetooth-path-a",
+}
+
+PATCHED_PROJECTS = {
+    "hardware/interfaces": ({"audio/ModulePrimary.h": "class ModulePrimary final {};\n"},
+                            [{"audio/ModulePrimary.h": "class ModulePrimary {};\n"}]),
+    "system/core": ({"init/reboot_utils.cpp": "target = \"bootloader\";\n"},
+                    [{"init/reboot_utils.cpp": "target = \"recovery\";\n"}]),
+    "external/minigbm": ({"drv.c": "backends\n"}, [{"drv.c": "backends sprd\n"}]),
+}
+
+
+def resolve_placeholders(device):
+    """Replace every @GEN:<gate>:<key>@ with a dummy value (synthetic gate records)."""
+    for base in ("rootdir", "sepolicy", "config.fs"):
+        path = os.path.join(device, base)
+        paths = [path] if os.path.isfile(path) else [
+            os.path.join(r, f) for r, _, fs in os.walk(path) for f in fs]
+        for full in paths:
+            if full.endswith((".md", ".mk")):
+                continue
+            with open(full, encoding="utf-8") as source:
+                text = source.read()
+            new = re.sub(r"@GEN:[A-Z0-9-]+:([^@]+)@", lambda m: "gen_" + re.sub(r"[^A-Za-z0-9]", "_", m.group(1)), text)
+            if new != text:
+                with open(full, "w", encoding="utf-8") as out:
+                    out.write(new)
+
+
+def build_android_tree(top):
+    """Create a synthetic Android top in which the device makefiles evaluate to success."""
+    os.makedirs(os.path.join(top, ".repo"))
+    write(os.path.join(top, "driver.mk"), DRIVER_MK)
+    device = copy_device(os.path.join(top, "device", "fyt", "ums512_1h10"))
+    resolve_placeholders(device)
+    # Components.
+    rc = os.path.join(top, "vendor", "librehu", "reversecam", "android")
+    write(os.path.join(rc, "reversecam-adapters.mk"), ADAPTERS_MK)
+    write(os.path.join(rc, "hal", "vendor.librehu.reversecam.fcm.xml"), "<compatibility-matrix/>\n")
+    for comp, parts in (("reversecam", ("system_ext/public", "system_ext/private", "vendor")),
+                        ("fytmcud", ("system_ext/public", "system_ext/private", "vendor")),
+                        ("agdspd", ("vendor",)), ("fyt-audio-hal", ("vendor",)),
+                        ("fyt-bluetooth-hal", ("vendor",))):
+        for part in parts:
+            write(os.path.join(top, "vendor", "librehu", comp, "android", "sepolicy", part, "stub.te"), "# stub\n")
+    write(os.path.join(top, "system", "libvintf", "include", "vintf", "constants.h"),
+          "constexpr Version kMetaVersion{9, 0};\n")
+    # Vendor repository with a recording verifier and pinned private inputs.
+    vendor = os.path.join(top, "vendor", "fyt", "ums512_1h10")
+    write(os.path.join(vendor, "verify-files.py"), VENDOR_VERIFY_STUB, 0o755)
+    files = {}
+    for rel, when in STOCK_FILES.items():
+        path = write(os.path.join(vendor, "units", UNIT, "proprietary", rel), "stock %s\n" % rel)
+        files[rel] = {"requiredWhen": when, "sha256": sha256(path)}
+    write(os.path.join(vendor, "units", UNIT, "private-inputs.json"),
+          json.dumps({"schemaVersion": 1, "unit": UNIT, "stockBuild": "35420", "files": files}, indent=1))
+    # Patched projects with a synthetic series and lock.
+    patches = os.path.join(device, "patches")
+    for rel in ("hardware/interfaces", "system/core", "external/minigbm"):
+        shutil.rmtree(os.path.join(patches, rel))
+    os.unlink(os.path.join(patches, "series.lock"))
+    for rel, (files_in, series) in PATCHED_PROJECTS.items():
+        repo = os.path.join(top, rel)
+        init_repo(repo, files_in)
+        for number, edits in enumerate(series, 1):
+            write(os.path.join(patches, rel, "%04d-change.patch" % number), make_patch(repo, edits))
+    tool = os.path.join(patches, "apply.py")
+    for command in ("record", "apply"):
+        result = run_tool(tool, command, "--top", top)
+        if result.returncode:
+            raise AssertionError("apply.py %s: %s%s" % (command, result.stdout, result.stderr))
+    # Kernel stage from explicit synthetic artefacts.
+    inputs = make_kernel_inputs(os.path.join(top, "kernel-out"))
+    result = run_tool(os.path.join(device, "tools", "stage-kernel.py"), "stage", "--unit", UNIT,
+                      "--image-reloc", inputs["reloc"], "--image", inputs["image"], "--dtb", inputs["dtb"],
+                      "--modules-dir", inputs["modules"], "--out", os.path.join(top, "device", "fyt", "ums512_1h10-kernel"),
+                      "--device", device)
+    if result.returncode:
+        raise AssertionError("stage-kernel.py: %s%s" % (result.stdout, result.stderr))
+    return device
+
+
+def clean_env(extra=None):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("FYT_", "BOARD_", "TARGET_", "MAKE"))}
+    env.update(extra or {})
+    return env
+
+
+def run_make(top, variant="userdebug", env=None, args=()):
+    result = subprocess.run(["make", "-s", "-C", top, "-f", "driver.mk", "TARGET_BUILD_VARIANT=" + variant, *args],
+                            capture_output=True, text=True, env=clean_env(env))
+    values = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("FYTVAR "):
+            key, _, value = line[7:].partition("=")
+            values[key] = value
+    return result, values

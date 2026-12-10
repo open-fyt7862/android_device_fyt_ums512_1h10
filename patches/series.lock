@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "projects": [
+    {
+      "path": "hardware/interfaces",
+      "inputCommit": "722793b7c3188e0debfa44c30948082a35dbbd0d",
+      "inputTree": "a8d828c9c5d7eb4ae64d29d1e69bc116d961f486",
+      "resultTree": "0dfc8bbb384f67fb9b1bc3be8bea1e5634d8641c",
+      "patches": [
+        {
+          "file": "0001-audio-allow-fyt-primary-subclass.patch",
+          "sha256": "d7c611af65400b2e502556b6fd754b40e34a0817729199897e308fd39528c72b"
+        },
+        {
+          "file": "0002-audio-apex-keep-effect-only.patch",
+          "sha256": "7bc96e59a24962adfba083525069f724450ff343407b0cd8fd98ab468c3fd3c1"
+        },
+        {
+          "file": "0003-bluetooth-audio-frozen-v4.patch",
+          "sha256": "26ebee842970f483c714b6a50438052ef0d4d5b75781ee1396a35de4d1828202"
+        }
+      ]
+    },
+    {
+      "path": "system/core",
+      "inputCommit": "bcb8623207cf6e7a51876a891d8b7ad3d04fd8c2",
+      "inputTree": "9aa91f9e28e67933a8a4fbf96c70c03575f66d1b",
+      "resultTree": "feb6037dea144464db4fbef1123fa99fd723adc0",
+      "patches": [
+        {
+          "file": "0001-init-fatal-reboot-to-recovery.patch",
+          "sha256": "30087e186a7afb55d4c9b165ffeac8f6017dd4495b629aa78fb054d840a8f2d3"
+        }
+      ]
+    },
+    {
+      "path": "external/minigbm",
+      "inputCommit": "d95af8df99a05bcb8679a54dc3ab8e5cd312b38e",
+      "inputTree": "ed6d08b82f41a593a5dc8db55a73300f7f114551",
+      "resultTree": "62287e0cc773504bffc19a380bf6d8fd39979d57",
+      "patches": [
+        {
+          "file": "0001-sprd-dumb-driver.patch",
+          "sha256": "2f8bf4cad0994b7801e35f88fbd770e901ad6b647eda54f36f5a5157846e94b4"
+        }
+      ]
+    }
+  ]
+}

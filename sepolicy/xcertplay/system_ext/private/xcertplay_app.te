@@ -1,0 +1,16 @@
+# CarPlay app (LibreHU-xcertplay-app, package org.librehu.carplay). init-selinux.md §4.4 row
+# xcertplay_app; vehicle doc §2; SS-F27. Gated: this directory is in no build until SE-2
+# (fyt-options.mk refuses FYT_WITH_XCERTPLAY := true; sepolicy.mk refuses the directory without it).
+# Only vendor neverallowxperm rules with `*` touch this domain, so the type stays private.
+#
+# The app enters this domain only through ./seapp_contexts, which requires the seinfo that
+# ./mac_permissions.xml assigns to the LibreHU release signer for this package. A package name
+# alone never selects it. The rule set beyond the MFi chip comes from the G-CP-3 denial log (SE-2).
+type xcertplay_app, domain;
+typeattribute xcertplay_app coredomain;
+app_domain(xcertplay_app)
+
+# MFi chip on i2c3: I2C_SLAVE and I2C_FUNCS only. DAC group system_ext_fyt_mfi (config.fs).
+# I2C_SLAVE_FORCE and I2C_RDWR stay neverallowed for every domain (vendor/fyt_neverallow.te).
+allow xcertplay_app fyt_mfi_i2c_device:chr_file { getattr open read write ioctl };
+allowxperm xcertplay_app fyt_mfi_i2c_device:chr_file ioctl { 0x0703 0x0705 };

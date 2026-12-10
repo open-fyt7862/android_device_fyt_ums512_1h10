@@ -37,7 +37,7 @@ PRODUCT_PACKAGES += $(FYT_FYTMCUD_PACKAGE)
 # seapp_contexts. It must not add a fytmcud module: the variant is selected above.
 # -----------------------------------------------------------------------------
 ifeq ($(FYT_WITH_LIBREHU_SERVICE),true)
-$(call fyt-require-file,$(FYT_LIBREHU_PRODUCT_MK),LibreHU-service product makefile from kernel-5.15/android/librehu/)
+$(call fyt-require-file,$(FYT_LIBREHU_PRODUCT_MK),product makefile of the PIN-1 LibreHU-service fork checkout)
 $(call fyt-require-file,$(DEVICE_PATH)/permissions/org.librehu.i2c4.xml,LibreHU i2c4 OEM-group permission)
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/permissions/org.librehu.i2c4.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/org.librehu.i2c4.xml

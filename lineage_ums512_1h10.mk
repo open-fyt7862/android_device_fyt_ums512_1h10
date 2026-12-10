@@ -7,14 +7,16 @@
 
 # -----------------------------------------------------------------------------
 # Gate switches. The only place they are set; fyt-options.mk refuses env/command-line values and
-# fails on invalid combinations. Switch a gate on only after it has passed on the pinned tree.
+# fails on invalid combinations, fyt-unit.mk refuses changes from fyt-config.local.mk and, on a
+# candidate/release commit, any value that differs from fyt-build.mk's record. Switch a gate on only
+# after it has passed on the pinned tree.
 # -----------------------------------------------------------------------------
 # FM-WL1 (read by sepolicy/fyt-variant.mk): `default` installs the bench-only fytmcud; `fmwl1`
 # installs fytmcud_fmwl1 (restart wake-lock bridge) plus sepolicy/fm-wl1/. Exactly one is installed.
 FYT_MCU_VARIANT := default
 
 # Bluetooth path (read by sepolicy/fyt-variant.mk): empty = path A. `true` = path B, only after the
-# bluetooth.md §6 entry rule; device.mk refuses it until UE-1 fixes where its ueventd rule goes.
+# bluetooth.md §6 entry rule; fyt-vendor-files.mk refuses it until UE-1 fixes where its ueventd rule goes.
 BOARD_BT_PATH_B :=
 
 # RD-1: FM radio (tef668x HAL + LibreHU-FM). Off: no FM package, policy or VINTF entry in the build.
@@ -32,6 +34,13 @@ FYT_GATE_REVERSECAM_EARLY_KMS := false
 
 # PB-1: minigbm mapper form (stablec = stable-C mapper 5.0, hidl4 = HIDL mapper 4.0).
 FYT_MINIGBM_MAPPER := stablec
+
+# PB-1: Mesa source. `aosp` = lineage-22.2's own external/mesa3d (fallback; no Panfrost GLES).
+# `panfrost` = the manifests/experiments/pb1-mesa-panfrost.xml experiment. See fyt-options.mk.
+FYT_PB1_MESA := aosp
+
+# SE-2: CarPlay app (org.librehu.carplay) and its xcertplay_app policy. Refused until SE-2.
+FYT_WITH_XCERTPLAY := false
 
 # -----------------------------------------------------------------------------
 # Product inheritance

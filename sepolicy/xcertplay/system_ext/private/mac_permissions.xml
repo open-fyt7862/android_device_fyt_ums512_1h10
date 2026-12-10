@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Gated with FYT_WITH_XCERTPLAY (SE-2). The librehu_carplay seinfo is assigned only when the APK is
+    signed by the certificate keys.conf maps to @LIBREHU_CARPLAY and its package is org.librehu.carplay.
+-->
+<policy>
+    <signer signature="@LIBREHU_CARPLAY" >
+        <package name="org.librehu.carplay" >
+            <seinfo value="librehu_carplay" />
+        </package>
+    </signer>
+</policy>
