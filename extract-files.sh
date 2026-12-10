@@ -121,8 +121,30 @@ fi
 #   "${PATCHELF}" --add-needed libfyt_libbase_shim.so "${2}"  and a second sha1 pin.
 # 21 calls blob_fixup for each file and treats return 1 as "no fixup"; blob_fixup_dry calls it with an
 # empty $2 and needs return 0 for each file that has a fixup.
+# A fixed-up file is pinned as "file|<stock sha1>|<sha1 after fixup>" (bin/blink, common/shims/libblink_audio).
 function blob_fixup() {
     case "${1}" in
+        bin/blink)
+            # Android 10 audio ABI shim (common/shims/libblink_audio/README.md). Same-length byte
+            # replacements only, so the result is deterministic (sha1 pinned):
+            # - DT_NEEDED libaudioclient.so -> libblink_audio.so (the shim NEEDs libaudioclient.so);
+            # - the AudioTrack/AudioRecord methods blink calls on the shim's facade objects:
+            #   namespace "7android" -> "7fytshim" in their mangled names.
+            [ -n "${2}" ] || return 0
+            sed -i \
+                -e 's/libaudioclient\.so/libblink_audio.so/' \
+                -e 's/_ZN7android10AudioTrack5startEv/_ZN7fytshim10AudioTrack5startEv/' \
+                -e 's/_ZN7android10AudioTrack4stopEv/_ZN7fytshim10AudioTrack4stopEv/' \
+                -e 's/_ZN7android10AudioTrack5writeEPKvjb/_ZN7fytshim10AudioTrack5writeEPKvjb/' \
+                -e 's/_ZN7android10AudioTrack9setVolumeEff/_ZN7fytshim10AudioTrack9setVolumeEff/' \
+                -e 's/_ZNK7android10AudioTrack7stoppedEv/_ZNK7fytshim10AudioTrack7stoppedEv/' \
+                -e 's/_ZN7android10AudioTrack5flushEv/_ZN7fytshim10AudioTrack5flushEv/' \
+                -e 's/_ZN7android11AudioRecord4readEPvjb/_ZN7fytshim11AudioRecord4readEPvjb/' \
+                -e 's/_ZN7android11AudioRecord4stopEv/_ZN7fytshim11AudioRecord4stopEv/' \
+                -e 's/_ZN7android11AudioRecord5startENS_11AudioSystem12sync_event_tE15audio_session_t/_ZN7fytshim11AudioRecord5startENS_11AudioSystem12sync_event_tE15audio_session_t/' \
+                -e 's/_ZNK7android11AudioRecord7stoppedEv/_ZNK7fytshim11AudioRecord7stoppedEv/' \
+                "${2}"
+            ;;
         *)
             return 1
             ;;

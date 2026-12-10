@@ -1,0 +1,30 @@
+//
+// SPDX-FileCopyrightText: 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+// Android 10 AudioTrack / AudioRecord / MediaPlayer ABI for FYT's /system/bin/blink (32-bit).
+// blob_fixup in extract-files.sh points blink's DT_NEEDED libaudioclient.so at this library.
+// See README.md.
+
+cc_library_shared {
+    name: "libblink_audio",
+    // blink is a 32-bit /system binary; the Android 10 offsets in the source are arm32 offsets.
+    compile_multilib: "32",
+    srcs: ["blink_audio_shim.cpp"],
+    shared_libs: [
+        "framework-permission-aidl-cpp",
+        "libaudioclient",
+        "libbinder",
+        "liblog",
+        "libmedia",
+        "libutils",
+    ],
+    header_libs: [
+        "libmedia_headers",
+        "libmediametrics_headers",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+    ],
+}

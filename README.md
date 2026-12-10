@@ -41,7 +41,7 @@ What changed from 17.1:
 | 32-bit | Kept: `core_64_bit.mk` still ships `init.zygote64_32.rc` and sets `ro.zygote=zygote64_32` (the stock vendor already sets it) |
 | system_ext | No partition; it is `/system/system_ext` inside `system.img` |
 | SELinux | `BOARD_PLAT_*_SEPOLICY_DIR` are obsolete: device policy goes to `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS`; `BOARD_SEPOLICY_VERS` can no longer be set (the system side still ships `mapping/29.0.cil`) |
-| Blobs | FYT ELF files stay in `PRODUCT_COPY_FILES` (byte-identical) with `BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true` |
+| Blobs | FYT ELF files stay in `PRODUCT_COPY_FILES` (byte-identical) with `BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true`, except `bin/blink`: `extract-files.sh` fixes it up to load the `libblink_audio` shim (Android 10 audio ABI, [common/shims/libblink_audio](common/shims/libblink_audio/README.md)); the vendor repo copy must be re-extracted |
 | extract-utils | Scripts use `tools/extract-utils/extract_utils.sh`; vendor makefiles regenerated in the 21 format |
 | Soong | `/system` symlinks are `install_symlink` modules and the "FYT Settings" overlay is a `runtime_resource_overlay` (`common/Android.bp`) |
 | OTA | `releasetools.py` imports `FileImage` from `images` (moved there on 14); `build.sh` re-makes the OTA from the extracted target-files directory with the host `ota_from_target_files` |

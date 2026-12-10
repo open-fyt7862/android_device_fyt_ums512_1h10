@@ -42,10 +42,11 @@ def entries(path, pinned):
         if not s or s.startswith("#"):
             continue
         if pinned:
-            spec, sep, pin = s.rpartition("|")
-            if not sep or not re.fullmatch(r"[0-9a-f]{40}", pin):
-                spec, pin = s, ""
-            out.append((spec, pin))
+            # "spec|sha1", or "spec|stock sha1|sha1 after blob_fixup" (extract-utils); keep the last.
+            spec, *pins = s.split("|")
+            if not pins or len(pins) > 2 or not all(re.fullmatch(r"[0-9a-f]{40}", p) for p in pins):
+                spec, pins = s, [""]
+            out.append((spec, pins[-1]))
         else:
             out.append((s, None))
     return out

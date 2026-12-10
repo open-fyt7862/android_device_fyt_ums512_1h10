@@ -290,13 +290,24 @@ else
 fi
 grep -v '^[[:space:]]*#' "$P/system/etc/init/init.fyt.rc" | grep -q 'symlink /mnt/fyt_carlink_lib /data/data/com.syu.carlink/lib' \
   && pass "init.fyt.rc points com.syu.carlink/lib at /mnt/fyt_carlink_lib" || fail "init.fyt.rc still links com.syu.carlink/lib elsewhere"
-# libfyt_libbase_shim: attached to libls_power_manager_native by blob_fixup (vendor repo must be re-extracted).
+# libfyt_libbase_shim: built, not attached (nothing on LineageOS 21 loads libls_power_manager_native).
 for a in lib lib64; do
   [ -f "$P/system/$a/libfyt_libbase_shim.so" ] && pass "$a/libfyt_libbase_shim.so installed" || fail "$a/libfyt_libbase_shim.so missing"
-  readelf -d "$P/system/$a/libls_power_manager_native.so" 2>/dev/null | grep -q 'Shared library: \[libfyt_libbase_shim.so\]' \
-    && pass "$a/libls_power_manager_native.so NEEDs libfyt_libbase_shim.so" \
-    || fail "$a/libls_power_manager_native.so does not NEED libfyt_libbase_shim.so (re-run extract-files.sh, regenerate the vendor repo)"
 done
+# blink (FYT BT phone/A2DP) on Android 14: libblink_audio shim + fixed-up blink (common/shims/libblink_audio).
+LB=$TOP/prebuilts/clang/host/linux-x86/llvm-binutils-stable
+BS=$P/system/lib/libblink_audio.so
+if [ -f "$BS" ]; then pass "libblink_audio in /system/lib"; else fail "libblink_audio missing from /system/lib (PRODUCT_PACKAGES)"; fi
+"$LB/llvm-readelf" -d "$P/system/bin/blink" 2>/dev/null | grep -q '\[libblink_audio\.so\]' \
+  && pass "blink NEEDs libblink_audio.so" || fail "blink is not fixed up (vendor repo has the stock blink: re-run extract-files.sh)"
+# The renamed (fytshim) and Android 10-only symbols blink imports (15) must all be exported by the shim.
+"$LB/llvm-nm" -D -u "$P/system/bin/blink" 2>/dev/null | awk '{print $2}' \
+  | grep -E '^_ZN?K?7fytshim|AudioTrackC1E19|AudioRecordC1E14|AudioRecord16getMinFrameCountEPjj14|setPhoneStateE12audio_mode_t$|MediaPlayerC1Ev$' \
+  > "$W/blink-shim-syms"
+miss=$(while read -r s; do "$LB/llvm-nm" -D --defined-only "$BS" 2>/dev/null | grep -q " $s\$" || echo "$s"; done < "$W/blink-shim-syms")
+n=$(wc -l < "$W/blink-shim-syms")
+[ -f "$BS" ] && [ "$n" -eq 15 ] && [ -z "$miss" ] && pass "libblink_audio exports the 15 symbols blink needs from it" \
+  || fail "blink needs $n shim symbols (expected 15); not exported by libblink_audio: $miss"
 
 # 4. Split SELinux policy compiles the way init compiles it at boot (init-sepolicy review M1).
 VI=$VP/vendor.img
