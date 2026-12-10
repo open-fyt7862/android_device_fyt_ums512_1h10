@@ -1,13 +1,18 @@
-# FYT compatibility patches for LineageOS 17.1
+# FYT compatibility patches for LineageOS 21 (Android 14)
 
-Patches P0, P0b and P1. With them,
-FYT's closed system apps (`com.syu.ms` and the rest of `/oem`, kept unchanged) find what they
-expect on a LineageOS 17.1 `system`: the `/oem` link, the `ro.fyt.*` properties, the FYT SELinux
+Patches P0, P0b, P0c, P0d, P1, P4, P11 and the USB configfs patch, ported from LineageOS 17.1 to
+LineageOS 21 (`lineage-21.0`). With them, FYT's closed system apps (`com.syu.ms` and the rest of
+`/oem`, kept unchanged) find what they expect on a LineageOS 21 `system`: the `/oem` link, the `ro.fyt.*` properties, the FYT SELinux
 types used by the kept stock vendor policy, and the `syu` binder in `system_server`.
 
 Target: Joying JY-TQ160N4G-1, FYT platform 6315, Unisoc UIS7862 (`ums512_1h10`), stock build 35420.
 
-**Status: built and booted.** The patches went into five full LineageOS 17.1 builds
+**Status on this branch (LineageOS 21): ported, not built yet.** Every patch applies with
+`git apply` to the pinned `lineage-21.0` commits (see [LineageOS 21 port](#lineageos-21-port)).
+Nothing has been compiled or booted. The text below the port section describes the patches as
+they were designed and tested on 17.1; where Android 14 differs, the port section wins.
+
+**17.1 status (history): built and booted.** The patches went into five full LineageOS 17.1 builds
 (2026-12-08 to 2026-12-09). Builds 1 to 4 booted on the reference unit (Joying JY-TQ160N4G-1,
 stock build 35420). Build 4 runs on the unit now: `com.syu.ms` and the `/oem` apps run, the
 reverse camera works, wired CarPlay works and ADB works. CarPlay in build 4 needed manual `usb0`
@@ -40,7 +45,7 @@ are set and the FYT apps run). They are now plain `Note:` comments.
 | [`system/core/0001-fyt-load-oem-props.patch`](system/core/0001-fyt-load-oem-props.patch) | `system/core` | **P0.** FYT's second-stage `init` additions: `/dev/oem_link`, `/oem` symlink in the root image, the `/oem` prop files and the sysfs-derived `ro.fyt.*` props |
 | [`system/core/0002-init-fatal-reboot-to-recovery.patch`](system/core/0002-init-fatal-reboot-to-recovery.patch) | `system/core` | **P0c.** A fatal `init` error reboots to recovery instead of `bootloader` (fastboot mode on this U-Boot, which never reads the USB stick). |
 | [`system/core/0003-fyt-usb-configfs-as-stock.patch`](system/core/0003-fyt-usb-configfs-as-stock.patch) | `system/core` | USB gadget setup as on stock: the `adb` configuration doesn't bind the gadget itself |
-| [`system/sepolicy/0001-fyt-platform-types.patch`](system/sepolicy/0001-fyt-platform-types.patch) | `system/sepolicy` | **P0b.** Adds `fyt/public` and `fyt/private`: the 79 FYT and Unisoc platform types that the kept vendor policy references, plus FYT file, property and service contexts |
+| [`system/sepolicy/0001-fyt-platform-types.patch`](system/sepolicy/0001-fyt-platform-types.patch) | `system/sepolicy` | **P0b.** Adds `fyt/public` and `fyt/private`: the 76 FYT and Unisoc platform types that the kept vendor policy references, their 29.0 mapping (21), plus FYT file, property and service contexts |
 | [`frameworks/base/0001-fyt-syu-ipc.patch`](frameworks/base/0001-fyt-syu-ipc.patch) | `frameworks/base` | **P1.** `com.syu.ipc.*` in `framework.jar`, `RemoteCallbackList.updateAll/updateOne`, and `RemoteToolkitBsp` + `MGesture` registered as `syu` by `system_server` |
 | [`frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch`](frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch) | `frameworks/base` | **P0d.** No legacy permission-review screen for system apps (FYT's `/oem` apps target old SDKs) |
 | [`frameworks/base/0003-fyt-p4-acc-power.patch`](frameworks/base/0003-fyt-p4-acc-power.patch) | `frameworks/base` | **P4.** ACC power handling (`LsecPower`) and a screen timeout that can't overflow |
@@ -51,7 +56,7 @@ are set and the FYT apps run). They are now plain `Note:` comments.
 ## How to apply
 
 ```bash
-# after `repo sync` of lineage-17.1
+# after `repo sync` of lineage-21.0
 common/patches/apply.sh ~/lineage --check   # dry run, changes nothing
 common/patches/apply.sh ~/lineage           # git apply --index into each project (staged, not committed)
 ```
@@ -67,10 +72,135 @@ Then add [`device-fallback/BoardConfig.fyt.mk`](device-fallback/BoardConfig.fyt.
   mounts `by-name/oem` on `/fem` and the logical `elable` on `/elable`, so the mount points must
   exist in the LineageOS root.
 - `BOARD_FYT_OEM_LINK := true`: makes `/oem` a symlink to `/dev/oem_link` (P0).
-- `BOARD_PLAT_PUBLIC_SEPOLICY_DIR` / `BOARD_PLAT_PRIVATE_SEPOLICY_DIR` += `system/sepolicy/fyt/...` (P0b).
+- `SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS` / `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS` += `system/sepolicy/fyt/...` (P0b).
+  On 17.1 these were `BOARD_PLAT_*_SEPOLICY_DIR`, which Android 14 rejects.
 
 Build **userdebug** (or eng). The unit's DTB passes `androidboot.selinux=permissive`, which only
 user builds ignore, and FYT's own policy relies on permissive mode (see P0b).
+
+## LineageOS 21 port
+
+Ported 2026-12-09 against these commits (pinned in `manifests/local_manifest.xml`):
+
+| Project | `lineage-21.0` commit |
+|---|---|
+| `system/core` | `ec299bf6da55702b7b9675d60a0faf2815f0dc6d` |
+| `system/sepolicy` | `83bf38d56eac5d44b59bad9b497521274734ee34` |
+| `frameworks/base` | `d4d76baa424bd1c634ac6f3a537d4b1c0b03ae15` |
+
+Check: each patch passes `git apply --check` on a clean clone of that commit, and `apply.sh`
+applies all eight in order to a copy of the touched files. Not compiled.
+
+| Patch | 21 status | What changed |
+|---|---|---|
+| `system/core/0001` (P0) | rewritten | Android 14 calls `PropertyLoadBootDefaults()` from `PropertyInit()`, after the property area exists. `FytEarlyInit()` moved there (static, so `init.cpp` and `property_service.h` are no longer touched). `property_set()` became `InitPropertySet()`. `load_properties_from_file()` returns a `Result` now; a missing `/oem` file is logged at INFO. `rootdir/Android.mk`: also adds the `/oem` link to `ALL_ROOTDIR_SYMLINKS`. |
+| `system/core/0002` (P0c) | rewritten (context only) | Same one-line default change. The target can now also come from bootconfig. |
+| `system/core/0003` (USB configfs) | applies unchanged | |
+| `system/sepolicy/0001` (P0b) | rewritten | Same 76 types (15 FYT, 61 Unisoc; the 17.1 text said 79, the files always had 76). The device adds the dirs with `SYSTEM_EXT_{PUBLIC,PRIVATE}_SEPOLICY_DIRS`. New `fyt/private/compat/29.0/29.0.cil` maps each `<type>_29_0` to the type. The 7 property types use `system_public_prop()`. |
+| `frameworks/base/0001` (P1) | rewritten (small) | `android.compat.annotation.UnsupportedAppUsage` (the `android.annotation` copy is gone). `SystemServer` uses `t.traceBegin()`; same position, before `ShortcutService`. |
+| `frameworks/base/0002` (P0d) | rewritten | The check is now `PermissionManagerServiceImpl.isPermissionsReviewRequiredInternal()`. The system flag comes from `PackageStateInternal.isSystem()`. |
+| `frameworks/base/0003` (P4) | rewritten | Wakefulness is per `PowerGroup` in 14. Sleep and wake hooks are in `updateGlobalWakefulnessLocked()` (ASLEEP and AWAKE cases). The partial wake lock filter is in `updateWakeLockSummaryLocked()`. "Never dim" is in `PowerGroup.getDesiredScreenPolicyLocked()` through `LsecPower.neverDim()`. The ACC receiver is registered with `RECEIVER_EXPORTED`. |
+| `frameworks/base/0004` (P11) | rewritten | The scan loop moved to `InstallPackageHelper.installPackagesFromDir()`. Same property and logic. |
+| `device-fallback/` | updated | `BoardConfig.fyt.mk` uses `SYSTEM_EXT_*_SEPOLICY_DIRS`. `fyt-oem.rc` and `fyt_props.sh` are unchanged. Init only warns about the missing domain for `fyt_props.sh` while permissive (`init/service.cpp`). |
+
+No patch was dropped, and no new patch was needed (see (a) below).
+
+### Device tree changes the port needs (outside `common/patches/`)
+
+- Android 14 rejects `BOARD_PLAT_PUBLIC_SEPOLICY_DIR` and `BOARD_PLAT_PRIVATE_SEPOLICY_DIR`.
+  `build/make/core/config.mk` declares them with `KATI_obsolete_var`. `common/BoardConfig.fyt.mk`
+  and `common/BoardConfigCommon.mk` still use them; rename them to `SYSTEM_EXT_*_SEPOLICY_DIRS`.
+- Optional, for the old `/oem` apps: `debug.wm.disable_deprecated_target_sdk_dialog=1` and
+  `debug.wm.disable_deprecated_abi_dialog=1` (see (a) and (e)).
+
+### Android 14 questions
+
+**(a) Does the minimum installable targetSdk block FYT's `/oem` apps at boot?** No [src]. The
+only check is in `InstallPackageHelper.preparePackageLI()`
+(`services/core/java/com/android/server/pm/InstallPackageHelper.java`): it throws
+`INSTALL_FAILED_DEPRECATED_SDK_VERSION` when `!bypassLowTargetSdkBlock &&
+parsedPackage.getTargetSdkVersion() < MIN_INSTALLABLE_TARGET_SDK`.
+`MIN_INSTALLABLE_TARGET_SDK` is `Flags.minTargetSdk24() ? N (24) : M (23)`
+(`PackageManagerService.java`). `preparePackageLI()` runs only for real installs (sessions,
+`adb install`, updates). The boot scan runs `InitAppsHelper.scanSystemDirs()`, then
+`installPackagesFromDir()`, then `addForInitLI()`, and that path has no targetSdk check. So
+`com.syu.ms` (targetSdk 17) is scanned as a system app. Limits:
+- An update of an `/oem` app installed into `/data` with targetSdk < 23 (or 24) is refused,
+  unless the installer passes `--bypass-low-target-sdk-block`. If FYT's own updater installs old
+  APKs, it will fail.
+- `AppWarnings.showDeprecatedTargetDialogIfNeeded()` (`services/core/java/com/android/server/wm/AppWarnings.java`)
+  shows a warning dialog when an activity starts with targetSdk < `ro.build.version.min_supported_target_sdk`.
+  That is 28 in LineageOS 21 (`build/make/core/version_util.mk`). It does not block anything,
+  and `debug.wm.disable_deprecated_target_sdk_dialog=1` turns it off.
+
+**(b) Are `/oem` apps still scanned as system apps?** Yes [src]. `PackagePartitions.SYSTEM_PARTITIONS`
+(`core/java/android/content/pm/PackagePartitions.java`) contains `Environment.getOemDirectory()`
+(`/oem`) as `PARTITION_OEM` (no priv-app folder, overlays allowed). `InitAppsHelper.scanSystemDirs()`
+scans `/oem/app` with `mSystemScanFlags | SCAN_AS_OEM`, and `mSystemScanFlags` includes
+`SCAN_AS_SYSTEM`. The order is system, vendor, odm, oem, product, system_ext, so `/oem` is still
+scanned before `/product` and `/system_ext`. P11 is still needed.
+
+**(c) Where does P11 go?** [src] The per-file loop of 17.1's `PackageManagerService.scanDirLI()` is now
+`InstallPackageHelper.installPackagesFromDir()`. P11 reads `ro.fyt.oem.skip_apps` there when
+`scanFlags` has `SCAN_AS_OEM` and skips the listed names before `parallelPackageParser.submit()`.
+
+**(d) Does sepolicy 21 still support the Android 10 (29.0) vendor?** Yes [src]. `prebuilts/api/29.0/`
+and `private/compat/29.0/{29.0.cil,29.0.compat.cil,29.0.ignore.cil}` are present, and
+`compat/Android.bp` builds `plat_29.0.cil` and `system_ext_29.0.cil`. `PLATFORM_SEPOLICY_COMPAT_VERSIONS`
+in `build/make/core/config.mk` is 29.0 to 34.0. Init loads `/system/etc/selinux/mapping/29.0.cil`
+and, if present, `/system_ext/etc/selinux/mapping/29.0.cil` (`system/core/init/selinux.cpp`).
+How the FYT types reach the mapping in 14:
+- `se_build_files` (`build/soong/build_files.go`) collects `compat/29.0/29.0.cil` from every
+  `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS` entry into `system_ext_29.0.cil`. `tests/combine_maps.py`
+  keeps those lines when it chains 29.0 to 30.0 and up.
+- The file also declares each `<type>_29_0`. The host `sepolicy_compat_test` compiles the mapping
+  against `prebuilts/api/29.0` (which has no FYT types). Both host and init run `secilc -m`
+  (multiple declarations; `build/soong/policy.go`, `init/selinux.cpp`), so the second declaration
+  in the vendor's `plat_pub_versioned.cil` is allowed [src for the flags, inf for the result].
+- As on 17.1, the stock vendor's precompiled policy will not match, so init compiles the policy
+  on the unit [inf].
+
+**(e) Hidden API and background starts for apps sharing `android.uid.system` or `android.uid.systemui`.** [src unless marked]
+- Hidden API: `ApplicationInfo.isAllowedToUseHiddenApis()` (`core/java/android/content/pm/ApplicationInfo.java`)
+  returns true for `isSignedWithPlatformKey()`. Every app in `android.uid.system` or `android.uid.systemui`
+  must be signed with the platform key, so `com.syu.ms` and the systemui-uid apps are exempt.
+  Other `/oem` system apps (for example `com.syu.steer`) are exempt only with
+  `usesNonSdkApi`. Without it they still reach `com.syu.ipc`, because every member is
+  `@UnsupportedAppUsage` (no `maxTargetSdk`), which is allowed with a log warning.
+- Background activity starts: `BackgroundActivityStartController` allows `callingAppId == SYSTEM_UID`,
+  so `com.syu.ms` is not limited. Apps in `android.uid.systemui` share that UID's permissions, and
+  SystemUI requests `START_ACTIVITIES_FROM_BACKGROUND` (`packages/SystemUI/AndroidManifest.xml`).
+  Whether the privileged grant reaches the shared UID when the FYT package is on `/oem` (no
+  priv-app) is [inf], not checked.
+- Android 12 to 14 limits on foreground service starts, exported flags and implicit broadcasts
+  apply only to apps with targetSdk >= 31 or 34, so they don't affect the targetSdk 17 to 19 apps.
+  `system_server` is affected: `ActivityManagerService.registerReceiverWithFeature()` throws for
+  the system UID when a receiver for a non-protected broadcast has no exported flag. P4 now passes
+  `RECEIVER_EXPORTED`. P1 registers no receiver.
+- 32-bit: `com.syu.ms` is 32-bit only. `AppWarnings.showDeprecatedAbiDialogIfNeeded()` shows a
+  dialog on 64-bit devices (`debug.wm.disable_deprecated_abi_dialog=1` turns it off). The build
+  still needs the 32-bit zygote (`zygote64_32`) [inf].
+
+### Open risks (21)
+
+- **Not compiled.** The likeliest build breaks: Java API drift in the classes the patches call
+  (checked by reading, not by `javac`), errorprone `@GuardedBy` checks in `PowerManagerService`,
+  and sepolicy `sepolicy_tests` or neverallow rules on the FYT domains with no allow rules.
+- **Boot jar package check.** `build/soong/java/boot_jars.go` adds `check-boot-jars` to `droidcore`,
+  and `build/soong/scripts/check_boot_jars/package_allowed_list.txt` has no `com\.syu\.ipc`.
+  `framework.jar` now holds `com.syu.ipc.*`, so `m droid` likely fails. The fix is one line in
+  `build/soong`, a fourth patched project that `apply.sh` does not cover yet. It is unknown
+  whether 17.1 ran the equivalent check (the build PC logs were not read).
+- **Signing.** `com.syu.ms` keeps `android.uid.system` only if the build's platform key equals the
+  key FYT signed `/oem` with. This held on 17.1 [inf: test-keys]. A build with its own release
+  keys would break the `/oem` system-uid apps.
+- **P4 is the least certain port.** In 14, `wakeup()` runs when the global state becomes AWAKE, and
+  `sleep()` when it becomes ASLEEP, including from DOZING. With one display this matches 17.1
+  [inf]. The "never dim" hook reads a static in `LsecPower` without the PMS lock, as a volatile.
+- **SELinux mapping.** If secilc refuses the duplicate `typeattribute` lines, drop them from
+  `fyt/private/compat/29.0/29.0.cil` and set `BOARD_SYSTEM_EXT_PREBUILT_DIR` to a copy of
+  `fyt/public` under `prebuilts/api/29.0/public`.
+- **`/oem` updates.** Updated `/oem` apps installed into `/data` with targetSdk < 23 or 24 are refused (see (a)).
 
 ## P0: init (`system/core`)
 
@@ -154,7 +284,8 @@ when you use only the fallback.
 `vendor_sepolicy.cil` (kept) uses the platform types as versioned attributes `<type>_29_0`. The
 stock `system/etc/selinux/mapping/29.0.cil` maps 1057 of them. I compared that list with the types
 declared in LineageOS 17.1 `public/` (identical to `prebuilts/api/29.0/public/`; `pdx_*` come from
-AOSP macros). The difference is 79 types: 15 FYT, 64 Unisoc. The patch declares all of them with the
+AOSP macros). The 17.1 notes counted 79 types (15 FYT, 64 Unisoc); the patch files declare 76
+(15 FYT, 61 Unisoc), and the difference was not rechecked. The patch declares them with the
 **same attribute sets as the stock `plat_sepolicy.cil`**.
 
 ### FYT types (`fyt/public/fyt.te`)

@@ -22,16 +22,17 @@
   <project path="vendor/fyt/ums512_1h10" name="android_vendor_fyt_ums512_1h10" remote="fyt-open"
            revision="lineage-17.1" />
 
-  <!-- Android patch inputs (common/patches/): fixed revisions, never branch tips. -->
+  <!-- Android patch inputs (common/patches/): fixed revisions, never branch tips.
+       Pinned to the lineage-21.0 commits the patches were ported against (2026-12-09). -->
   <remove-project name="LineageOS/android_system_core" />
   <project path="system/core" name="LineageOS/android_system_core" remote="github"
-           revision="6d27634866be5b646a8cea1f9abeae902fd831e5" upstream="lineage-17.1" groups="pdk" />
+           revision="ec299bf6da55702b7b9675d60a0faf2815f0dc6d" upstream="lineage-21.0" groups="pdk" />
   <remove-project name="LineageOS/android_system_sepolicy" />
   <project path="system/sepolicy" name="LineageOS/android_system_sepolicy" remote="github"
-           revision="b052c214f3ca11d2bbe09b6d34e0ce693fdc8d92" upstream="lineage-17.1" groups="pdk" />
+           revision="83bf38d56eac5d44b59bad9b497521274734ee34" upstream="lineage-21.0" groups="pdk" />
   <remove-project name="LineageOS/android_frameworks_base" />
   <project path="frameworks/base" name="LineageOS/android_frameworks_base" remote="github"
-           revision="2fd409fbf482fb0ec2bc9507dd9daa8b773fb40d" upstream="lineage-17.1" groups="pdk-cw-fs,pdk-fs" />
+           revision="d4d76baa424bd1c634ac6f3a537d4b1c0b03ae15" upstream="lineage-21.0" groups="pdk-cw-fs,pdk-fs" />
 
   <!-- FMRadio: LineageOS's app installs a libfmjni that replaces FYT's (the pinned blob check fails). -->
   <remove-project name="LineageOS/android_packages_apps_FMRadio" />
