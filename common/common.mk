@@ -194,8 +194,8 @@ PRODUCT_PACKAGES += \
 # Shims for FYT Android 10 binaries (common/shims/*/README.md, review R3).
 # libaaudio_l: /system/lib64 stand-in for carlink's Android 10 libaaudio_l.so (CarPlay audio, A3);
 #   init.fyt.rc keeps carlink's own copy off CarplayService's LD_LIBRARY_PATH.
-# libfyt_libbase_shim: MappedFile::FromFd(int, ...) for libls_power_manager_native (A4); attached by
-#   blob_fixup in extract-files.sh.
+# libfyt_libbase_shim: MappedFile::FromFd(int, ...) for libls_power_manager_native (A4). Built but not
+#   attached: nothing on LineageOS 21 loads that library (see extract-files.sh).
 PRODUCT_PACKAGES += \
     libaaudio_l \
     libfyt_libbase_shim
