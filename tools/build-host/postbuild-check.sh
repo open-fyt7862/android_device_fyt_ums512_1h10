@@ -149,7 +149,7 @@ for app in AudioFX Camera2; do
 done
 # Launcher: LineageOS's Trebuchet must be in the image (home app or Recents provider), and patch P11 must
 # keep FYT's /oem Launcher3 (same package name) from hiding it.
-ls -d "$P"/product/priv-app/TrebuchetQuickStep "$P"/system/product/priv-app/TrebuchetQuickStep 2>/dev/null | grep -q . \
+{ [ -d "$P/product/priv-app/TrebuchetQuickStep" ] || [ -d "$P/system/product/priv-app/TrebuchetQuickStep" ]; } \
   && pass "TrebuchetQuickStep installed (LineageOS launcher, Recents)" || fail "TrebuchetQuickStep missing from the image"
 grep -q '^ro.fyt.oem.skip_apps=Launcher3$' "$P/system/build.prop" \
   && pass "ro.fyt.oem.skip_apps=Launcher3 (FYT's /oem launcher not scanned)" || fail "ro.fyt.oem.skip_apps=Launcher3 missing from build.prop"
