@@ -115,6 +115,8 @@ if [ -f "${SRC}" ] && [[ "${SRC}" == *.img ]]; then
 fi
 
 # No blob is modified: every file must keep the sha1 pinned in proprietary-files.txt.
+# Android 14 shims are attached at run time instead (bin/nativecamera: LD_PRELOAD from init.fyt.rc,
+# common/shims/nativecamera/README.md), so the committed vendor blobs stay valid.
 # 21 calls blob_fixup for each file and treats return 1 as "no fixup".
 function blob_fixup() {
     case "${1}" in

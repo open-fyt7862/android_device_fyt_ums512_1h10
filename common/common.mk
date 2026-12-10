@@ -151,6 +151,12 @@ PRODUCT_PACKAGES += \
     libhidltransport \
     libhwbinder
 
+# nativecamera also needs libgui calls that Android 14 removed or changed (Android 10 SurfaceComposerClient
+# and Transaction layouts). The shim is preloaded by the fyt_nativecamera service in init.fyt.rc
+# (common/shims/nativecamera/README.md).
+PRODUCT_PACKAGES += \
+    libnativecamera_shim
+
 # The stock kernel has no userfaultfd. Without this the boot image is compiled for the userfaultfd GC
 # and ART recompiles the boot classpath on every boot.
 PRODUCT_ENABLE_UFFD_GC := false

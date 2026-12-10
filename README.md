@@ -45,6 +45,7 @@ What changed from 17.1:
 | extract-utils | Scripts use `tools/extract-utils/extract_utils.sh`; vendor makefiles regenerated in the 21 format |
 | Soong | `/system` symlinks are `install_symlink` modules and the "FYT Settings" overlay is a `runtime_resource_overlay` (`common/Android.bp`) |
 | OTA | `releasetools.py` imports `FileImage` from `images` (moved there on 14); `build.sh` re-makes the OTA from the extracted target-files directory with the host `ota_from_target_files` |
+| Shims | `common/shims/<name>/`: Android 14 replacements for system library calls the Android 10 FYT blobs make. `libnativecamera_shim` (libgui) is preloaded into `nativecamera` by the `fyt_nativecamera` service in `init.fyt.rc`; blobs are not modified |
 | Checks | `postbuild-check.sh`: new unpack_bootimg path and address format, system_ext paths, VNDK APEX check, the 14 split-policy file set |
 
 Not tested, or expected to need work on the first build:
