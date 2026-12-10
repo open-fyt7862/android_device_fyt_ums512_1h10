@@ -32,7 +32,11 @@ PRODUCT_AAPT_PREF_CONFIG := $(FYT_UNIT_AAPT_PREF_CONFIG)
 # Overlays (minimal; FYT's own framework-res values are not ported yet). Static overlays as on 17.1:
 # neither this tree nor vendor/lineage 21 sets PRODUCT_ENFORCE_RRO_TARGETS, so the values are compiled
 # into framework-res.apk / SettingsProvider.apk (tools/build-host/postbuild-check.sh reads them there).
-DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
+# PRODUCT_PACKAGE_OVERLAYS, not DEVICE_: LineageOS 21 adds its own overlay with PRODUCT_PACKAGE_OVERLAYS,
+# which outranks every DEVICE_PACKAGE_OVERLAYS entry (first LineageOS 21 build: its
+# config_enableAutoPowerModes=true won over ours, turning Doze back on). This file is inherited before
+# vendor/lineage's config in the lunch file, so our entry comes first and wins.
+PRODUCT_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
 
 
 # Optional ADB key baked in (userdebug builds only): put your ~/.android/adbkey.pub in prebuilt/adb_keys

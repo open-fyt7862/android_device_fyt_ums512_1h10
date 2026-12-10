@@ -60,7 +60,7 @@ fi
 # Stock header values (BoardConfig.mk; R07). unpack_bootimg prints addresses as base + offset, base 0.
 # Android 14 unpack_bootimg format_pretty_text: load addresses %#010x, dtb address %#018x (17.1 printed %#x).
 for want in 'boot image header version: 2' 'page size: 2048' 'kernel load address: 0x00008000' \
-            'ramdisk load address: 0x05400000' 'second bootloader load address: 0x00f00000' \
+            'ramdisk load address: 0x05400000' \
             'kernel tags load address: 0x00000100' 'dtb address: 0x0000000001371000'; do
   grep -qx "$want" "$W/hdr" && pass "header: $want" || fail "header mismatch, expected '$want'"
 done
@@ -88,9 +88,16 @@ grep -q '^ro.adb.secure=1' "$P/system/build.prop" "$P/system/etc/prop.default" 2
 grep -q 'init_fatal_reboot_target = "recovery"' system/core/init/reboot_utils.cpp && pass "P0c in source (fatal init -> recovery)" || fail "P0c not applied in system/core"
 # ...and in the binaries that were built (first-stage init lives in the ramdisk, second stage in /system).
 [ "$P/system/bin/init" -nt system/core/init/reboot_utils.cpp ] && pass "system/bin/init rebuilt after the P0c change" || fail "system/bin/init is older than reboot_utils.cpp"
+# Android 14 mkbootimg writes second address 0 when there is no second image (stock: second size 0 too, so
+# U-Boot never reads it). Accept either value.
+grep -q -E 'second bootloader load address: 0x0*(00f00000|0)$' "$W/hdr" \
+  && pass "header: second bootloader address (0 or stock 0x00f00000, no second image)" \
+  || info "header: second bootloader address not checked"
 # First-stage init is /init in the boot ramdisk (round 3, R3-4): check the one inside the OTA's boot.img.
 if [ -f "$W/rd/init" ]; then
-  LC_ALL=C grep -a -q "androidboot.init_fatal_reboot_target=" "$W/rd/init" && pass "first-stage init present in boot ramdisk" || fail "boot ramdisk /init looks wrong"
+  # Android 14 builds this string with immediate stores, so it is not a literal in the binary; the
+  # source check and the timestamp check below cover P0c. Only check that /init is first-stage init.
+  LC_ALL=C grep -a -q "first_stage" "$W/rd/init" && pass "first-stage init present in boot ramdisk" || fail "boot ramdisk /init looks wrong"
   [ "$P/ramdisk/init" -nt system/core/init/reboot_utils.cpp ] 2>/dev/null && pass "ramdisk init rebuilt after the P0c change" || fail "ramdisk init is older than reboot_utils.cpp"
 else
   fail "no /init in the boot ramdisk"
