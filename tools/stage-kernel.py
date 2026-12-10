@@ -6,8 +6,9 @@ by this command, from the outputs of one passing `fyt` kernel build, with this d
 tools/gen-modules-rc.py, tools/check-modules.py, tools/check-bootimg.py and modules/module-order.yaml.
 Nothing is read from the parent repository; the source contract below is checked from bytes alone.
 
-  stage-kernel.py stage --unit UNIT --build-result FILE --build-provenance FILE --image FILE
-                        --image-reloc FILE --dtb FILE --modules-dir DIR --out DIR [--device DIR] [--replace]
+  stage-kernel.py stage --unit UNIT --build-result FILE --build-provenance FILE --prepare-state FILE
+                        --image FILE --image-reloc FILE --dtb FILE --modules-dir DIR --out DIR
+                        [--device DIR] [--replace]
   stage-kernel.py verify --stage DIR --unit UNIT [--device DIR]
 
 Source contract (the parent's `k515-kernel.sh build fyt`, kernel-5.15/specs/build-and-validation.md
@@ -36,8 +37,15 @@ one build:
   --build-provenance  DIST/build-provenance.txt from the same build: first line `target fyt`, exactly
                       one `workspace W` (absolute), `test-mode 0`, `build-result sha256 <hex>` (equal to
                       --build-result) and `modules-dep sha256 <hex>` (equal to the result's), last line
-                      `result PASS`. W decides where every other input must be; the file holds times and
-                      host names, so it is recorded by hash only.
+                      `result PASS`, and exactly one `sha256 <hex> W/.k515-prepare-state` line. W decides
+                      where every other input must be; the file holds times and host names, so it is
+                      recorded by hash only.
+  --prepare-state     W/.k515-prepare-state, the k515-prepare.sh state the build ran from (k515-build-state.py
+                      write-state): first line `k515-prepare-state 1`, `mode fyt`, `kernel-head` and
+                      `modules-head` equal to the build result's, a full `driver-pin` (the fyt-kernel-drivers
+                      commit whose copy built the own modules) and the sha256 the provenance records. The
+                      driver pin is what binds the staged modules to a drivers commit: the build result does
+                      not name it.
   --image             DIST/Image, the uncompressed arm64 Image of that build. Exactly one
                       `Linux version <release> (` banner. Used for the vermagic check of
                       check-modules.py and the Image.reloc check; recorded by hash and length, not staged.
@@ -57,17 +65,21 @@ one build:
 `stage` generates m0/m1/m2.list and fyt.modules.rc with gen-modules-rc.py, runs check-modules.py
 (V-MD-01) on the inputs and the generated lists, copies every module flat into modules/, and writes
 fyt-kernel-stage.sha256: a header naming the unit, the DTB, the kernel release, the kernel and modules
-heads of the build result, the Image length, the sha256 of every device tool, of the four inputs (Image,
-modules.dep, build-result.txt, build-provenance.txt) and of every source module (`module-input`, its
-path in modules.dep), then one `<sha256>  <path>` line per staged file, sorted. Equal inputs give a
+heads of the build result, the fyt-kernel-drivers commit of the prepare state (`driver-commit`), the
+Image length, the sha256 of every device tool, of the five inputs (Image, modules.dep, build-result.txt,
+build-provenance.txt, k515-prepare-state) and of every source module (`module-input`, its path in
+modules.dep), then one `<sha256>  <path>` line per staged file, sorted. tools/release-manifest.py
+check-tree compares the three commits with the release manifest's `kernel-stage` record, which
+`generate` takes from the parent's references/pins.md. Equal inputs give a
 byte-equal stage. The directory is assembled beside --out and renamed into place only after every check
 passed.
 
 `verify` (run by BoardConfig.mk, Android.mk and fyt-bootimg.mk) passes only when the manifest is well
-formed, names the selected unit and its DTB, records the current device tools, the four inputs and one
+formed, names the selected unit and its DTB, records the current device tools, the five inputs and one
 module-input per staged module with that module's bytes, lists exactly the files present, every hash
 matches, the lists, modules and rc agree with each other, and Image.reloc is the variant R shim of
-exactly the recorded Image (its payload has the recorded length and sha256).
+exactly the recorded Image (its payload has the recorded length and sha256). Only a version 3 stage
+(with the driver commit) is accepted.
 
 Exit status: 0 success, 1 check failure, 2 usage error. Python stdlib only; writes no bytecode.
 """
@@ -90,8 +102,9 @@ import tempfile  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DEVICE = os.path.normpath(os.path.join(HERE, ".."))
 MANIFEST = "fyt-kernel-stage.sha256"
-# Version 2 added the kernel/modules heads and the module-input lines; a version 1 stage is refused.
-MAGIC = "# fyt-kernel-stage 2"
+# Version 2 added the kernel/modules heads and the module-input lines, version 3 the driver commit and
+# the prepare-state input; an older stage is refused (restage it).
+MAGIC = "# fyt-kernel-stage 3"
 UNIT_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 DTB_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.dtb")
 KO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*\.ko")
@@ -104,7 +117,9 @@ MODULE_REL_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._+-]*(?:/[A-Za-z0-9_][A-Za-z
 # (and mkdtbo-empty.py, which it loads) define the pinned shim the Image.reloc check compares with.
 DEVICE_TOOLS = ("tools/stage-kernel.py", "tools/gen-modules-rc.py", "tools/check-modules.py",
                 "tools/check-bootimg.py", "tools/mkdtbo-empty.py", "modules/module-order.yaml")
-INPUTS = ("Image", "build-provenance.txt", "build-result.txt", "modules.dep")
+INPUTS = ("Image", "build-provenance.txt", "build-result.txt", "k515-prepare-state", "modules.dep")
+STATE_MAGIC = "k515-prepare-state 1"
+STATE_KEYS = ("mode", "kernel-head", "modules-head", "kernel-copy", "driver-copy", "driver-pin")
 RESULT_MAGIC = "k515 build result 1"
 # Build-result lines required exactly once (k515-build-state.py result). A group, when present, is the
 # value the stage keeps.
@@ -364,7 +379,46 @@ def check_provenance(path, result_path):
         if len(values) != 1:
             raise Failure("%s: needs exactly one '%s sha256 <hex>' line" % (path, key))
         recorded[key] = values[0]
+    state = os.path.join(workspaces[0], ".k515-prepare-state")
+    values = [m.group(1) for m in (re.fullmatch(r"sha256 ([0-9a-f]{64}) (.+)", line) for line in lines)
+              if m and m.group(2) == state]
+    if len(values) != 1:
+        raise Failure("%s: needs exactly one 'sha256 <hex> %s' line" % (path, state))
+    recorded["k515-prepare-state"] = values[0]
     return workspaces[0], recorded
+
+
+def parse_prepare_state(path, result, recorded):
+    """The driver commit of W/.k515-prepare-state, after checking it is the state the build ran from."""
+    data = read_bytes(path, "--prepare-state", 1 << 20)
+    if hashlib.sha256(data).hexdigest() != recorded:
+        raise Failure("--prepare-state %s: sha256 %s, --build-provenance records %s"
+                      % (path, hashlib.sha256(data).hexdigest(), recorded))
+    try:
+        lines = data.decode("utf-8").split("\n")
+    except UnicodeDecodeError:
+        raise Failure("%s: not UTF-8" % path)
+    if lines[-1] != "" or lines[0] != STATE_MAGIC:
+        raise Failure("%s: not a k515 prepare state (first line %r, newline at the end)" % (path, STATE_MAGIC))
+    state = {}
+    for line in lines[1:-1]:
+        parts = line.split(" ")
+        if parts[0] == "placed" and len(parts) == 3:
+            continue
+        if parts[0] not in STATE_KEYS or len(parts) != 2 or parts[0] in state:
+            raise Failure("%s: malformed line %r" % (path, line))
+        state[parts[0]] = parts[1]
+    missing = [key for key in STATE_KEYS if key not in state]
+    if missing:
+        raise Failure("%s: missing %s" % (path, ", ".join(missing)))
+    if state["mode"] != "fyt":
+        raise Failure("%s: mode %s; a product stage needs the fyt prepare state" % (path, state["mode"]))
+    for key in ("kernel-head", "modules-head"):
+        if state[key] != result[key]:
+            raise Failure("%s: %s %s, --build-result records %s" % (path, key, state[key], result[key]))
+    if not HEAD_RE.fullmatch(state["driver-pin"]):
+        raise Failure("%s: driver-pin is not a full commit" % path)
+    return state["driver-pin"]
 
 
 def same_path(path, want, what):
@@ -415,7 +469,7 @@ def run_device_tool(device, tool, args):
 
 def render_manifest(unit, dtb, release, heads, image_length, tools, inputs, module_inputs, files):
     lines = [MAGIC, "# unit %s" % unit, "# dtb %s" % dtb, "# release %s" % release,
-             "# kernel-head %s" % heads[0], "# modules-head %s" % heads[1],
+             "# kernel-head %s" % heads[0], "# modules-head %s" % heads[1], "# driver-commit %s" % heads[2],
              "# image-length %d" % image_length]
     lines += ["# tool %s %s" % (sha, rel) for rel, sha in tools]
     lines += ["# input %s %s" % (sha, name) for name, sha in sorted(inputs)]
@@ -444,6 +498,9 @@ def cmd_stage(args):
     if recorded["modules-dep"] != result["modules-dep"]:
         raise Failure("--build-provenance records modules-dep sha256 %s, --build-result %s"
                       % (recorded["modules-dep"], result["modules-dep"]))
+    same_path(args.prepare_state, os.path.join(workspace, ".k515-prepare-state"), "--prepare-state")
+    driver_commit = parse_prepare_state(regular_file(args.prepare_state, "--prepare-state"), result,
+                                        recorded["k515-prepare-state"])
     # Inputs are read once; the staged copies are written from these bytes.
     image_path = regular_file(args.image, "--image")
     image = read_bytes(image_path, "--image")
@@ -543,10 +600,12 @@ def cmd_stage(args):
                 files.append((os.path.relpath(full, tmp).replace(os.sep, "/"), sha256_file(full)))
         inputs = [("Image", hashlib.sha256(image).hexdigest()), ("modules.dep", sha256_file(dep)),
                   ("build-result.txt", sha256_file(args.build_result)),
-                  ("build-provenance.txt", sha256_file(args.build_provenance))]
+                  ("build-provenance.txt", sha256_file(args.build_provenance)),
+                  ("k515-prepare-state", recorded["k515-prepare-state"])]
         with open(os.path.join(tmp, MANIFEST), "w", encoding="utf-8", newline="\n") as manifest:
             manifest.write(render_manifest(args.unit, dtb_name, release,
-                                           (result["kernel-head"], result["modules-head"]), len(image),
+                                           (result["kernel-head"], result["modules-head"], driver_commit),
+                                           len(image),
                                            tool_hashes(device), inputs, module_inputs, files))
         os.chmod(os.path.join(tmp, MANIFEST), 0o644)
         verify(tmp, args.unit, device)
@@ -578,8 +637,8 @@ def parse_manifest(path):
     lines = lines[:-1]
     if not lines or lines[0] != MAGIC:
         raise Failure("%s: first line must be %r" % (MANIFEST, MAGIC))
-    header = {"unit": [], "dtb": [], "release": [], "kernel-head": [], "modules-head": [], "image-length": [],
-              "tool": [], "input": [], "module-input": []}
+    header = {"unit": [], "dtb": [], "release": [], "kernel-head": [], "modules-head": [], "driver-commit": [],
+              "image-length": [], "tool": [], "input": [], "module-input": []}
     files = {}
     for number, line in enumerate(lines[1:], 2):
         if line.startswith("# "):
@@ -587,7 +646,8 @@ def parse_manifest(path):
             key = fields[0]
             if key in ("unit", "dtb", "release") and len(fields) == 2:
                 header[key].append(fields[1])
-            elif key in ("kernel-head", "modules-head") and len(fields) == 2 and HEAD_RE.fullmatch(fields[1]):
+            elif key in ("kernel-head", "modules-head", "driver-commit") and len(fields) == 2 and \
+                    HEAD_RE.fullmatch(fields[1]):
                 header[key].append(fields[1])
             elif key == "image-length" and len(fields) == 2 and re.fullmatch(r"[1-9][0-9]{0,9}", fields[1]):
                 header[key].append(int(fields[1]))
@@ -606,7 +666,7 @@ def parse_manifest(path):
         if rel.startswith("/") or ".." in rel.split("/") or rel == MANIFEST or rel in files:
             raise Failure("%s:%d: bad or repeated path %r" % (MANIFEST, number, rel))
         files[rel] = match.group(1)
-    for key in ("unit", "dtb", "release", "kernel-head", "modules-head", "image-length"):
+    for key in ("unit", "dtb", "release", "kernel-head", "modules-head", "driver-commit", "image-length"):
         if len(header[key]) != 1:
             raise Failure("%s: needs exactly one %s header" % (MANIFEST, key))
     if not RELEASE_RE.fullmatch(header["release"][0]):
@@ -718,8 +778,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
     stage = sub.add_parser("stage", allow_abbrev=False)
-    for option in ("--unit", "--build-result", "--build-provenance", "--image", "--image-reloc", "--dtb",
-                   "--modules-dir", "--out"):
+    for option in ("--unit", "--build-result", "--build-provenance", "--prepare-state", "--image", "--image-reloc",
+                   "--dtb", "--modules-dir", "--out"):
         stage.add_argument(option, required=True)
     stage.add_argument("--device", default=DEFAULT_DEVICE)
     stage.add_argument("--replace", action="store_true")

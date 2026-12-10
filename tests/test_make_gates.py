@@ -346,7 +346,8 @@ class BypassRegressionTest(MakeGateBase):
     # -- @GEN scan ---------------------------------------------------------------------------
 
     def test_placeholder_scan_error_stops_the_build(self):
-        os.unlink(self.path(DEV, "config.fs"))
+        # A component the build includes but whose checkout is missing: the scan names its android/.
+        shutil.rmtree(self.path("vendor", "librehu", "agdspd", "android"))
         self.assertFails(self.make()[0], "@GEN placeholder scan failed")
 
     # -- installed stock files are a subset of what the verifier hashes ------------------------------
@@ -553,6 +554,87 @@ class FinalReviewRegressionTest(MakeGateBase):
         self.assertPasses(self.make()[0])
 
 
+class AcceptanceRegressionTest(MakeGateBase):
+    """Each case passed configuration before the acceptance-review fixes; all must now fail closed."""
+
+    def test_include_paths_are_checked_before_their_include(self):
+        # Before: FYT_DEVICE_PATH was checked after it had already named the included helpers.
+        s.write(self.path("elsewhere", "fyt-helpers.mk"), "fyt-require-origin =\n")
+        for var in ("FYT_DEVICE_PATH", "DEVICE_PATH"):
+            with self.subTest(var=var):
+                result = self.make(args=(var + "=elsewhere",))[0]
+                self.assertFails(result, "%s has origin 'command line'" % var)
+        # `make -e`: the environment value wins over the :=, and the value check refuses it.
+        self.assertFails(self.make(args=("-e",), env={"DEVICE_PATH": "elsewhere"})[0],
+                         "DEVICE_PATH is 'elsewhere', not device/fyt/ums512_1h10")
+        self.assertFails(self.make(args=("-e",), env={"FYT_DEVICE_PATH": "elsewhere"})[0],
+                         "FYT_DEVICE_PATH is 'elsewhere', not device/fyt/ums512_1h10")
+        # An ordinary environment value loses to the := and is harmless.
+        result, values = self.make(env={"DEVICE_PATH": "elsewhere", "FYT_DEVICE_PATH": "elsewhere"})
+        self.assertPasses(result)
+
+    def test_developer_unit_origin_is_strict(self):
+        # Before: with `make -e` an environment unit silently replaced the one fyt-config.local.mk names.
+        s.write(self.path(DEV, "fyt-config.local.mk"), "FYT_UNIT := %s\n" % s.UNIT)
+        self.assertFails(self.make(args=("-e",), env={"FYT_UNIT": s.UNIT})[0],
+                         "FYT_UNIT has origin 'environment override'")
+        os.unlink(self.path(DEV, "fyt-config.local.mk"))
+        result, values = self.make(env={"FYT_UNIT": s.UNIT})
+        self.assertPasses(result)
+        self.assertEqual(values["FYT_UNIT"], s.UNIT)
+        # 63 characters pass the length rule (and stop only because no such unit exists).
+        self.assertFails(self.make(env={"FYT_UNIT": "x" * 63})[0], "FYT_UNIT '%s' not found" % ("x" * 63))
+
+    def test_placeholder_scan_covers_sources_components_and_the_whole_device(self):
+        placeholder = "@GEN:S-1:mmcblk0p:prodnv@\n"
+        for rel in (os.path.join(DEV, "fyt-modload", "main.cpp"),
+                    os.path.join(DEV, "Android.bp"),
+                    os.path.join(DEV, "manifests", "extra.xml"),
+                    os.path.join("vendor", "librehu", "agdspd", "agdsp.conf"),
+                    os.path.join("vendor", "librehu", "fytmcud", "src", "main.c"),
+                    os.path.join("vendor", "librehu", "reversecam", "Android.bp")):
+            with self.subTest(rel=rel):
+                path = self.path(rel)
+                before = read(path, "rb") if os.path.exists(path) else None
+                s.write(path, (before or b"") + placeholder.encode())
+                result, _ = self.make()
+                self.assertFails(result, "unresolved @GEN placeholders")
+                self.assertIn(os.path.basename(rel), result.stderr)
+                if before is None:
+                    os.unlink(path)
+                else:
+                    s.write(path, before)
+        # Host tools and tests quote the syntax, other units are not installed, component tests are not built.
+        for rel in (os.path.join(DEV, "tools", "notes.txt"), os.path.join(DEV, "tests", "fixture.txt"),
+                    os.path.join(DEV, "units", "other-unit", "unit.mk"),
+                    os.path.join("vendor", "librehu", "agdspd", "tests", "fixture.txt")):
+            s.write(self.path(rel), placeholder)
+        self.assertPasses(self.make()[0])
+
+    def test_candidate_needs_every_pinned_project_clean(self):
+        # Before: check-tree looked at the device and vendor projects only.
+        self.candidate()
+        self.assertPasses(self.make()[0])
+        adapters = self.path("vendor", "librehu", "reversecam", "android", "reversecam-adapters.mk")
+        s.write(adapters, read(adapters) + "# local\n")
+        result = self.make()[0]
+        self.assertFails(result, "candidate source commits")
+        self.assertIn("vendor/librehu/reversecam is not a clean checkout", result.stderr)
+        s.git(self.path("vendor", "librehu", "reversecam"), "checkout", "-q", "--", "android/reversecam-adapters.mk")
+        s.write(self.path("hardware", "interfaces", "audio", "extra.h"), "x\n")
+        self.assertIn("hardware/interfaces is not a clean patched checkout", self.make()[0].stderr)
+        os.unlink(self.path("hardware", "interfaces", "audio", "extra.h"))
+        self.assertPasses(self.make()[0])
+
+    def test_candidate_kernel_stage_must_match_the_release_record(self):
+        self.candidate()
+        manifest = self.path(".repo", "local_manifests", "fyt-release.xml")
+        s.write(manifest, read(manifest).replace("driver-commit " + s.DRIVER_COMMIT, "driver-commit " + "a" * 40))
+        result = self.make()[0]
+        self.assertFails(result, "candidate source commits")
+        self.assertIn("kernel stage driver-commit %s" % s.DRIVER_COMMIT, result.stderr)
+
+
 class AndroidMkTest(MakeGateBase):
     """Android.mk and fyt-bootimg.mk rules: the PB-1 image refusal and the build-time kernel-stage recheck."""
 
@@ -583,36 +665,60 @@ nothing:
         super().setUp()
         s.write(self.path("android.mk"), self.DRIVER)
 
-    def run_goal(self, *goals, dry=False):
-        """make -f android.mk GOAL... (an argument with '=' is a command-line variable)."""
+    def run_goal(self, *goals, dry=False, ninja=False):
+        """make -f android.mk GOAL... (an argument with '=' is a command-line variable).
+
+        Configuration (default): MAKECMDGOALS holds the goals, as when soong_ui evaluates the product and
+        board configuration. ninja=True: MAKECMDGOALS is empty, as in soong_ui's Kati pass, which sees no
+        ordinary goal, and the goal is then built as Ninja would build it."""
         command = ["make", "-C", self.top, "-f", "android.mk", "TARGET_BUILD_VARIANT=userdebug"]
         command += ["-n"] if dry else []
+        command += ["MAKECMDGOALS="] if ninja else []
         return subprocess.run(command + list(goals), capture_output=True, text=True, env=s.clean_env())
 
     def panfrost(self):
         self.edit(os.path.join(DEV, "lineage_ums512_1h10.mk"), "FYT_PB1_MESA := aosp", "FYT_PB1_MESA := panfrost")
         s.write(self.path("external", "mesa3d-panfrost", "android", "Android.mk"), "# freedesktop stub\n")
 
+    REFUSED = ("droid", "systemimage", "vendorimage", "bootimage", "superimage", "dist_files", "otapackage",
+               "target-files-package", "bacon", "fyt-bootimage",
+               # -nodeps image goals call the image builder directly (core/Makefile).
+               "snod", "systemimage-nodeps", "vnod", "vendorimage-nodeps", "pnod", "productimage-nodeps",
+               "senod", "systemextimage-nodeps", "supernod", "superimage-nodeps", "bootimage-nodeps",
+               "ramdisk-nodeps", "userdataimage-nodeps", "vbmetaimage-nodeps",
+               "out/target/product/ums512_1h10/vendor.img", "out/target/product/ums512_1h10/boot.img",
+               "out/target/product/ums512_1h10/system.img", "out/target/product/ums512_1h10/super.img")
+    MESSAGE = "only the pre-product `m nothing` route is allowed"
+
     def test_aosp_mesa_allows_only_m_nothing(self):
         result = self.run_goal("nothing")
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-        for goal in ("droid", "systemimage", "vendorimage", "bootimage", "superimage", "dist_files",
-                     "out/target/product/ums512_1h10/vendor.img", "out/target/product/ums512_1h10/boot.img"):
-            with self.subTest(goal=goal):
-                result = self.run_goal(goal)
+        # Configuration: every goal but `nothing` stops before Kati or Ninja run (an allowed-goal list,
+        # so a module, a file or a goal this list does not know is refused as well).
+        for goal in self.REFUSED + ("fytmcud", "nothing droid", "checkbuild"):
+            with self.subTest(phase="configuration", goal=goal):
+                result = self.run_goal(*goal.split())
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("only the pre-product `m nothing` route is allowed", result.stderr)
-        # No goal: the default droid goal reaches the refusal rule.
-        result = self.run_goal()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("only the pre-product `m nothing` route is allowed", result.stderr)
+                self.assertIn(self.MESSAGE, result.stderr)
+                self.assertIn("refused goal(s): %s" % goal.replace("nothing ", ""), result.stderr)
+        # Build: the refusal marker fails every product goal and image file, and the default goal.
+        for goal in self.REFUSED + ("",):
+            with self.subTest(phase="ninja", goal=goal):
+                result = self.run_goal(*([goal] if goal else []), ninja=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(self.MESSAGE, result.stderr)
+        self.assertFalse(os.path.exists(self.path("out/target/product/ums512_1h10/boot.img")))
 
     def test_refusal_and_recheck_lists_cannot_be_replaced(self):
-        for var in ("FYT_PB1_REFUSED_GOALS", "FYT_PB1_REFUSE", "FYT_KERNEL_STAGE_INSTALLED", "FYT_ANDROID_MK_VARS"):
+        for var in ("FYT_PB1_REFUSED_GOALS", "FYT_PB1_REFUSE", "FYT_KERNEL_STAGE_INSTALLED", "FYT_ANDROID_MK_VARS",
+                    "FYT_INPUT_SCAN_STAMP", "FYT_DEVICE_COPY_INSTALLED", "FYT_FINAL_POLICY_DIRS",
+                    "FYT_PB1_ALLOWED_GOALS", "FYT_PB1_REFUSED_MAKE_GOALS"):
             with self.subTest(var=var):
                 result = self.run_goal("nothing", var + "=")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("%s has origin 'command line'" % var, result.stderr)
+        result = self.run_goal("droid", "FYT_PB1_ALLOWED_GOALS=droid nothing")
+        self.assertIn("FYT_PB1_ALLOWED_GOALS has origin 'command line'", result.stderr)
 
     def test_panfrost_mesa_lifts_the_image_refusal(self):
         self.panfrost()
@@ -620,11 +726,15 @@ nothing:
             with self.subTest(goal=goal):
                 result = self.run_goal(goal)
                 self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        dry = self.run_goal("out/target/product/ums512_1h10/vendor.img", dry=True)
+        self.assertEqual(dry.returncode, 0, dry.stderr[-2000:])
+        self.assertNotIn("fyt_pb1_refuse", dry.stdout)
 
     def test_boot_image_recipe_refuses_aosp_mesa(self):
-        # The recipe check holds even if Android.mk were not read (it is in fyt-bootimg.mk itself).
-        result = self.run_goal("out/target/product/ums512_1h10/boot.img", dry=True)
+        result = self.run_goal("out/target/product/ums512_1h10/boot.img", ninja=True)
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn(self.MESSAGE, result.stderr)
+        # The recipe check holds even if Android.mk were not read (it is in fyt-bootimg.mk itself).
         self.panfrost()
         dry = self.run_goal("out/target/product/ums512_1h10/boot.img", dry=True)
         self.assertIn('if [ "panfrost" != panfrost ]', dry.stdout)
@@ -633,15 +743,47 @@ nothing:
     def test_installed_kernel_stage_files_recheck_the_stage(self):
         vendor = "out/target/product/ums512_1h10/vendor"
         for goal in (vendor + "/lib/modules/m1.list", vendor + "/lib/modules/panfrost.ko",
-                     vendor + "/etc/init/fyt.modules.rc"):
+                     vendor + "/etc/init/fyt.modules.rc", "out/target/product/ums512_1h10/kernel"):
             with self.subTest(goal=goal):
-                dry = self.run_goal(goal, dry=True)
+                dry = self.run_goal(goal, dry=True, ninja=True)
                 self.assertEqual(dry.returncode, 0, dry.stderr[-2000:])
                 self.assertIn("stage-kernel.py verify --stage device/fyt/ums512_1h10-kernel", dry.stdout)
-        result = self.run_goal(vendor + "/lib/modules/m1.list")
+                self.assertIn("check-inputs.py placeholders", dry.stdout)
+        result = self.run_goal(vendor + "/lib/modules/m1.list", ninja=True)
         self.assertEqual(result.returncode, 0, result.stderr[-2000:])
-        self.assertTrue(os.path.exists(self.path(
-            "out/target/product/ums512_1h10/obj/PACKAGING/fyt_kernel_stage_intermediates/verified.stamp")))
+        for stamp in ("fyt_kernel_stage_intermediates/verified.stamp", "fyt_input_scan_intermediates/clean.stamp"):
+            self.assertTrue(os.path.exists(self.path("out/target/product/ums512_1h10/obj/PACKAGING", stamp)))
+
+    def test_installed_device_files_rescan_placeholders(self):
+        vendor = "out/target/product/ums512_1h10/vendor"
+        for goal in (vendor + "/etc/ueventd.rc", vendor + "/etc/fstab.ums512_1h10",
+                     "out/target/product/ums512_1h10/ramdisk/fstab.ums512_1h10"):
+            with self.subTest(goal=goal):
+                dry = self.run_goal(goal, dry=True, ninja=True)
+                self.assertEqual(dry.returncode, 0, dry.stderr[-2000:])
+                self.assertIn("check-inputs.py placeholders", dry.stdout)
+                self.assertIn("device/fyt/ums512_1h10/rootdir", dry.stdout)
+                self.assertIn("device/fyt/ums512_1h10-kernel", dry.stdout)
+
+    def test_final_policy_lists_are_checked_after_every_board_config(self):
+        # A BoardConfig read after the device's (Lineage's) adds a copy of the gated policy.
+        shutil.copytree(self.path(DEV, "sepolicy", "xcertplay", "system_ext", "private"),
+                        self.path("device", "lineage", "sepolicy", "carplay"))
+        driver = self.DRIVER.replace("include driver.mk\n", "include driver.mk\n"
+                                     "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/lineage/sepolicy/carplay\n")
+        s.write(self.path("android.mk"), driver)
+        result = self.run_goal("nothing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SE-2 xcertplay policy guard on the final lists", result.stderr)
+        s.write(self.path("android.mk"), self.DRIVER.replace(
+            "include driver.mk\n", "include driver.mk\nBOARD_VENDOR_SEPOLICY_DIRS += device/lineage/XcertPlay\n"))
+        os.makedirs(self.path("device", "lineage", "XcertPlay"))
+        self.assertIn("xcertplay policy listed before SE-2", self.run_goal("nothing").stderr)
+        s.write(self.path("android.mk"), self.DRIVER.replace(
+            "include driver.mk\n", "include driver.mk\nBOARD_VENDOR_SEPOLICY_DIRS += device/lineage/missing\n"))
+        result = self.run_goal("nothing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("listed policy directory is missing", result.stderr)
 
 
 class OptionsOnlyTest(unittest.TestCase):

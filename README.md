@@ -32,10 +32,17 @@ This branch is fail-closed and not yet build- or flash-ready. What stops a build
   inputs (vendor repository).
 - Every configuration stops while `@GEN` placeholders remain (S-1 partition numbers, SE-1 `audcp_boot`, BT-A1
   rfkill, BL-1 backlight, FS-2 USB; `sepolicy/README.md` §5). They are filled from hardware gate records only.
-- With the default `FYT_PB1_MESA := aosp` (no GLES driver) only the pre-product `m nothing` route is allowed:
-  `Android.mk` and `fyt-bootimg.mk` fail `droid`, every `*image` goal, `dist`, OTA and target-files, and the
-  boot, system, system_ext, vendor, product and super images. Product images need PB-1 to pass with
-  `FYT_PB1_MESA := panfrost` (`manifests/README.md`).
+  The scan covers this repository (except `tools/`, `tests/` and other units), the selected unit, the whole
+  kernel stage and every component checkout the build includes (except its `tests/`); `Android.mk` runs it
+  again before any file this device or its kernel stage installs.
+- With the default `FYT_PB1_MESA := aosp` (no GLES driver) only the pre-product `m nothing` route is allowed.
+  `fyt-options.mk` refuses every other goal at configuration (soong_ui evaluates it with the real goals):
+  `droid`, every `*image` and `*-nodeps` goal (`snod`, `vnod`, `supernod`, ...), `dist`, OTA, target-files, a
+  module or a file path. Plain `m` (Ninja's default `droid`) and a direct `ninja` call fail on a refusal
+  marker that `Android.mk` puts before every product goal and image file; `fyt-bootimg.mk`'s recipe refuses
+  `boot.img` as well. The rules obey the Kati checks soong_ui enables (`--werror_real_to_phony`,
+  `--werror_phony_looks_real`, `--top_level_phony`, `--werror_writable`; `tests/test_kati_rules.py`). Product
+  images need PB-1 to pass with `FYT_PB1_MESA := panfrost` (`manifests/README.md`).
 - A `user` build is also refused until PIN-1 (LibreHU-service), the reverse-camera capture and display gates
   (RV-IOC1, C-2-heap, C-2, RV-SF1, RV-PM1), FM-WL1 (`FYT_MCU_VARIANT := fmwl1`), MS-4 (`agdsp.conf`) and a
   private release key.
@@ -69,9 +76,11 @@ device/fyt/ums512_1h10/patches/apply.sh "$PWD"
 # (DIST = W/dist/fyt, OUT = W/out/fyt; source contract in tools/stage-kernel.py):
 device/fyt/ums512_1h10/tools/stage-kernel.py stage --unit joying-jy-tq160n4g-1 \
   --build-result DIST/build-result.txt --build-provenance DIST/build-provenance.txt \
+  --prepare-state W/.k515-prepare-state \
   --image DIST/Image --image-reloc <mkshim.py output for DIST/Image> --dtb DIST/ums512-fyt6315.dtb \
   --modules-dir OUT/staging/lib/modules/<kernel release> --out device/fyt/ums512_1h10-kernel
-# Host tests, from device/fyt/ums512_1h10 (-B: no __pycache__, which a candidate build would refuse):
+# Host tests, from device/fyt/ums512_1h10 (-B: no __pycache__, which a candidate build would refuse).
+# FYT_CKATI=<ckati> also runs the Kati tests with a real ckati (prebuilts/build-tools/linux-x86/bin/ckati).
 python3 -B -m unittest discover -s tests -v
 ```
 
@@ -79,8 +88,10 @@ python3 -B -m unittest discover -s tests -v
 else `../vendor` (the parent project's `kernel-5.15/android/repos/` layout), else a sibling checkout.
 
 Staging arguments, all required and all from the same build: `--build-result` and `--build-provenance` are
-DIST's files (provenance `workspace W`, `test-mode 0`, the result's and modules.dep's sha256, last line
-`result PASS`); the result must carry the parent's PASS lines (`kernel-head`, `modules-head`, `build-status`,
+DIST's files (provenance `workspace W`, `test-mode 0`, the result's, modules.dep's and the prepare state's
+sha256, last line `result PASS`); `--prepare-state` is W's `.k515-prepare-state` (`mode fyt`, the result's
+kernel and modules heads, and the `driver-pin`, the fyt-kernel-drivers commit the stage records as
+`driver-commit`); the result must carry the parent's PASS lines (`kernel-head`, `modules-head`, `build-status`,
 `kernel-release`, `build-identity`, `prebuilts-manifest`, `modules-dep`, one `staged-module` per module,
 `all-modules`, `outside-out`, `sources-after-build`, `mandatory ... PASS`) and nothing failing; `--image` and
 `--dtb` are DIST's `Image` and the unit's `FYT_UNIT_DTB`; `--modules-dir` is OUT's modules_install directory,
@@ -95,10 +106,12 @@ fails if any of them is missing or different; `Android.mk` and `fyt-bootimg.mk` 
 before the files are installed or packed. A unit name (`FYT_UNIT` from any source) is 1-63 characters of
 `a-z`, `0-9` and `-`, not starting or ending with `-`.
 
-Releases use exact device and vendor commits, written by `tools/release-manifest.py`, and the AV-PIN1
-`repo manifest -r` snapshot: see [`manifests/README.md`](manifests/README.md). A candidate or release build
-configures only in a tree synced from that one release manifest, with the device and vendor projects clean at
-the pinned commits (`release-manifest.py check-tree`).
+Releases use exact device and vendor commits, written by `tools/release-manifest.py` from the parent's
+`references/pins.md`, and the AV-PIN1 `repo manifest -r` snapshot: see [`manifests/README.md`](manifests/README.md).
+A candidate or release build configures only in a tree synced from that one release manifest, with every
+project it pins (device, vendor, components, patched and other Android projects) clean at its commit, and a
+kernel stage built from the kernel, modules and fyt-kernel-drivers commits the manifest records
+(`release-manifest.py check-tree`).
 
 The architecture, evidence gates, kernel integration and release records remain in the parent UIS7862 project
 under `kernel-5.15/`.

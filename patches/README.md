@@ -40,9 +40,14 @@ unpatched or has drifted. `verify` and the state check of `apply` are read-only:
 temporary index with a temporary object directory (the project's objects as an alternate), git environment
 variables such as `GIT_INDEX_FILE`, `GIT_DIR`, `GIT_REPLACE_REF_BASE` or `GIT_CONFIG_PARAMETERS` from the
 caller are ignored, git runs with `--no-replace-objects` (a `refs/replace/` entry cannot fake the patch
-commit), and skip-worktree or assume-unchanged entries count as drift because they hide working-tree edits
-from `git diff`. Every file outside the index counts as drift, ignored ones included: `.gitignore`,
-`.git/info/exclude` or a `core.excludesFile` cannot hide an added source file.
+commit), the system and user git config and attributes are not read, the settings that decide what counts as
+changed are fixed on git's command line (`core.fileMode=true`, `core.checkStat=default`, `core.trustctime=true`,
+`core.ignoreStat=false`, no fsmonitor or untracked cache, no line-ending rewriting, submodules never ignored),
+and skip-worktree or assume-unchanged entries count as drift because they hide working-tree edits from
+`git diff`. Every file outside the index counts as drift, ignored ones included: `.gitignore`,
+`.git/info/exclude` or a `core.excludesFile` cannot hide an added source file, an ignored build directory or
+a nested repository. A candidate or release build also requires each patched project to be pinned at its
+input commit by the release manifest (`release-manifest.py check-tree`).
 
 Changing a patch or a pin: update the patch files and the manifest pin, sync, reset the projects to the new
 input commits, then run `apply.py record --top "$PWD"` and commit the new `series.lock`. `record` uses a

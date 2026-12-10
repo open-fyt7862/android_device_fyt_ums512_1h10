@@ -35,8 +35,12 @@ fyt-require-defined = $(if $(1),$(strip \
   $(if $(filter file override,$(origin $(1))),,\
     $(error fyt: $(1) must be set with := in lineage_ums512_1h10.mk (origin: $(origin $(1)))))))
 
-# $(call fyt-require-origin,VAR,ALLOWED-ORIGINS,WHY): fail unless $(origin VAR) is one of them.
-fyt-require-origin = $(if $(1),$(if $(filter $(2),$(origin $(1))),,\
+# $(call fyt-require-origin,VAR,ALLOWED-ORIGINS,WHY): fail unless $(origin VAR) is one of them. Origins
+# of two words are written with '_' in ALLOWED-ORIGINS (command_line, environment_override) and compared
+# as one word, so `environment` never admits `environment override` (make -e).
+FYT_EMPTY :=
+FYT_SPACE := $(FYT_EMPTY) $(FYT_EMPTY)
+fyt-require-origin = $(if $(1),$(if $(filter $(2),$(subst $(FYT_SPACE),_,$(origin $(1)))),,\
   $(error fyt: $(1) has origin '$(origin $(1))' ($(3)))))
 
 # $(call fyt-require-file,PATH,WHY) / $(call fyt-require-dir,PATH,WHY): fail when missing.
@@ -63,10 +67,22 @@ FYT_UNIT_NAME_CHARS := a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2
 fyt-strip-chars = $(if $(2),$(call fyt-strip-chars,$(subst $(firstword $(2)),,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
 fyt-unit-name-residue = $(call fyt-strip-chars,$(1),$(FYT_UNIT_NAME_CHARS))
 
+# $(call fyt-unit-name-chars,NAME): NAME as one word per character. Only meaningful once
+# fyt-unit-name-residue is empty; $(words) of it is the length, without $(shell).
+fyt-spread-chars = $(if $(2),$(call fyt-spread-chars,$(subst $(firstword $(2)), $(firstword $(2)) ,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+fyt-unit-name-chars = $(call fyt-spread-chars,$(1),$(FYT_UNIT_NAME_CHARS))
+
+# $(call fyt-lc,TEXT): TEXT with A-Z lowered (for case-insensitive name checks).
+FYT_UPPER_LOWER := A:a B:b C:c D:d E:e F:f G:g H:h I:i J:j K:k L:l M:m N:n O:o P:p Q:q R:r S:s T:t U:u \
+    V:v W:w X:x Y:y Z:z
+fyt-lc-pairs = $(if $(2),$(call fyt-lc-pairs,$(subst $(word 1,$(subst :, ,$(firstword $(2)))),$(word 2,$(subst :, ,$(firstword $(2)))),$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+fyt-lc = $(call fyt-lc-pairs,$(1),$(FYT_UPPER_LOWER))
+
 # A command-line or environment definition of a helper (or of its character list) would win over the
 # definitions above and turn every check written with it into a no-op. Written without the helpers.
 $(foreach f,fyt-require-bool fyt-require-defined fyt-require-origin fyt-require-file fyt-require-dir \
     fyt-require-empty fyt-streq fyt-options-snapshot fyt-run-check fyt-strip-chars fyt-unit-name-residue \
-    FYT_UNIT_NAME_CHARS,$(if $(filter-out file,$(origin $(f))),$(error fyt: helper $(f) has origin '$(origin $(f))'; only fyt-helpers.mk may define it)))
+    fyt-spread-chars fyt-unit-name-chars fyt-lc-pairs fyt-lc FYT_UNIT_NAME_CHARS FYT_UPPER_LOWER FYT_EMPTY \
+    FYT_SPACE,$(if $(filter-out file,$(origin $(f))),$(error fyt: helper $(f) has origin '$(origin $(f))'; only fyt-helpers.mk may define it)))
 
 endif # FYT_HELPERS_MK_INCLUDED

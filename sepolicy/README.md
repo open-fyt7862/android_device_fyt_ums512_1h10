@@ -76,9 +76,10 @@ have no such line), and the default binary is built without the bridge release.
 
 ```sh
 # Placeholders left in the device's own inputs (must print nothing and exit 0 before any build).
-# sepolicy.mk runs the same tool over these, the selected unit, the kernel stage's modules/ and every
-# component's android/ directory, follows symlinks, and also stops on exit 2 (a scan that could not
-# read its inputs)
+# sepolicy.mk runs the same tool over FYT_GEN_SCAN_ROOTS (this repository but tools/, tests/ and the
+# other units, the selected unit, the whole kernel stage and every included component checkout but its
+# tests/), follows symlinks, and also stops on exit 2 (a scan that could not read its inputs);
+# Android.mk repeats it before any device or kernel-stage file is installed
 python3 tools/check-inputs.py placeholders rootdir sepolicy config.fs overlay permissions manifest.xml \
     framework_compatibility_matrix.xml units/<unit>
 # Default build: no restart-bridge or force_ro writes, no unbounded waits in the board .rc (V-IN-02 subset)

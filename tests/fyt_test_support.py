@@ -128,6 +128,14 @@ def make_reloc(image):
 RESULT_MODULES = ("fyt_ioctrl", "tp2850")
 KERNEL_HEAD = "1" * 40
 MODULES_HEAD = "2" * 40
+DRIVER_COMMIT = "4" * 40
+
+
+def prepare_state_text(kernel_head=KERNEL_HEAD, modules_head=MODULES_HEAD, driver=DRIVER_COMMIT, mode="fyt"):
+    """W/.k515-prepare-state as k515-build-state.py write-state writes it after a fyt prepare."""
+    return ("k515-prepare-state 1\nmode %s\nkernel-head %s\nmodules-head %s\nkernel-copy %s\ndriver-copy %s\n"
+            "driver-pin %s\nplaced %s arch/arm64/configs/fyt6315.fragment\n"
+            % (mode, kernel_head, modules_head, "7" * 64, "8" * 64, driver, "9" * 64))
 
 
 MANDATORY = ("build-status kernel-release build-identity prebuilts-manifest modules-dep all-modules outside-out "
@@ -171,10 +179,13 @@ def provenance_text(inputs, test_mode="0", workspace=None):
     with open(inputs["result"], encoding="utf-8") as source:
         found = re.findall(r"(?m)^modules-dep sha256 ([0-9a-f]{64}) ", source.read())
     dep = found[0] if found else sha256(os.path.join(inputs["modules"], "modules.dep"))
+    state = os.path.join(inputs["workspace"], ".k515-prepare-state")
+    state_sha = sha256(state) if os.path.exists(state) else "0" * 64
     return ("target fyt\nstarted 2026-12-09T00:00:00Z\nfinished 2026-12-09T00:10:00Z\nlog %s/logs/build.log\n"
             "host k515\nworkspace %s\ntest-mode %s\nsha256 %s %s/tools/k515-kernel.sh\n"
+            "sha256 %s %s/.k515-prepare-state\n"
             "build-result sha256 %s\nmodules-dep sha256 %s\nresult PASS\n"
-            % (workspace, workspace, test_mode, "5" * 64, workspace, result, dep))
+            % (workspace, workspace, test_mode, "5" * 64, workspace, state_sha, workspace, result, dep))
 
 
 def write_result(inputs, text):
@@ -202,16 +213,18 @@ def make_kernel_inputs(base, vermagic=VERMAGIC, release=RELEASE):
         paths[name] = write(os.path.join(modules, rel), make_ko(name, vermagic, deps or None))
     kernel_release = write(os.path.join(base, "out", "fyt", "kernel5.15", "include", "config", "kernel.release"),
                            release + "\n")
+    state = write(os.path.join(base, ".k515-prepare-state"), prepare_state_text())
     inputs = {"image": image, "reloc": reloc, "dtb": dtb, "modules": modules,
               "result": os.path.join(dist, "build-result.txt"), "provenance": os.path.join(dist, "build-provenance.txt"),
-              "dist": dist, "module_paths": paths, "workspace": base, "kernel_release": kernel_release}
+              "dist": dist, "module_paths": paths, "workspace": base, "kernel_release": kernel_release,
+              "state": state}
     write_result(inputs, build_result(image, dtb, paths, release))
     return inputs
 
 
 def stage_args(inputs, out, device, unit=UNIT):
     return ["stage", "--unit", unit, "--build-result", inputs["result"], "--build-provenance", inputs["provenance"],
-            "--image", inputs["image"], "--image-reloc", inputs["reloc"], "--dtb", inputs["dtb"],
+            "--prepare-state", inputs["state"], "--image", inputs["image"], "--image-reloc", inputs["reloc"], "--dtb", inputs["dtb"],
             "--modules-dir", inputs["modules"], "--out", out, "--device", device]
 
 
@@ -455,20 +468,50 @@ COMPONENT_PATHS = ("vendor/librehu/fytmcud", "vendor/librehu/reversecam", "vendo
                    "vendor/librehu/fyt-audio-hal", "vendor/librehu/fyt-bluetooth-hal")
 
 
+def stage_commits(top):
+    """{kernel-head, modules-head, driver-commit} of the synthetic tree's kernel stage manifest."""
+    with open(os.path.join(top, "device", "fyt", "ums512_1h10-kernel", "fyt-kernel-stage.sha256"),
+              encoding="utf-8") as source:
+        lines = source.read().splitlines()
+    return {key: line.split()[2] for line in lines for key in ("kernel-head", "modules-head", "driver-commit")
+            if line.startswith("# %s " % key)}
+
+
+def release_manifest_text(pins, record):
+    """A release manifest as release-manifest.py generate writes it: a header comment with the one
+    kernel-stage record, then one project per pinned path."""
+    rows = "".join('  <project path="%s" name="%s" remote="fyt-open" revision="%s" />\n'
+                   % (rel, rel.replace("/", "_"), revision) for rel, revision in sorted(pins.items()))
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<!--\n    RELEASE manifest (synthetic test tree)\n\n'
+            "    kernel-stage kernel-head %s modules-head %s driver-commit %s\n-->\n<manifest>\n"
+            '  <remote name="fyt-open" fetch="https://github.com/open-fyt7862/" />\n\n%s</manifest>\n'
+            % (record["kernel-head"], record["modules-head"], record["driver-commit"], rows))
+
+
 def commit_sources(top, message="sources"):
-    """Make the device and vendor projects of a synthetic tree clean git commits and write the one
-    release manifest (.repo/local_manifests/fyt-release.xml) that pins them; return the two commits."""
-    heads = {}
-    for rel in ("device/fyt/ums512_1h10", "vendor/fyt/ums512_1h10"):
+    """Make the device, vendor and component projects of a synthetic tree clean git commits and write the
+    one release manifest (.repo/local_manifests/fyt-release.xml) that pins them, the patched projects
+    at their series.lock input commits, and records the kernel stage's commits; return the pins."""
+    pins = {}
+    for rel in ("device/fyt/ums512_1h10", "vendor/fyt/ums512_1h10") + COMPONENT_PATHS:
         repo = os.path.join(top, rel)
         if not os.path.isdir(os.path.join(repo, ".git")):
             git(repo, "init", "-q")
         git(repo, "add", "-A")
         git(repo, "commit", "-q", "--allow-empty", "-m", message)
-        heads[rel] = git(repo, "rev-parse", "HEAD")
-    rows = "".join('  <project path="%s" name="%s" remote="fyt-open" revision="%s" />\n'
-                   % (rel, rel.replace("/", "_"), heads.get(rel, "0" * 40))
-                   for rel in ("device/fyt/ums512_1h10", "vendor/fyt/ums512_1h10") + COMPONENT_PATHS)
+        pins[rel] = git(repo, "rev-parse", "HEAD")
+    with open(os.path.join(top, "device", "fyt", "ums512_1h10", "patches", "series.lock"), encoding="utf-8") as source:
+        for project in json.load(source)["projects"]:
+            pins[project["path"]] = project["inputCommit"]
     write(os.path.join(top, ".repo", "local_manifests", "fyt-release.xml"),
-          '<manifest>\n  <remote name="fyt-open" fetch="https://github.com/open-fyt7862/" />\n%s</manifest>\n' % rows)
-    return heads
+          release_manifest_text(pins, stage_commits(top)))
+    return pins
+
+
+def pins_md(components, kernel_head=KERNEL_HEAD, modules_head=MODULES_HEAD, driver=DRIVER_COMMIT, extra=""):
+    """The parent's references/pins.md machine-readable block with the rows release-manifest.py reads."""
+    rows = [("fyt-kernel-drivers.commit", driver), ("fyt6315-kernel-head", kernel_head),
+            ("fyt6315-modules-head", modules_head)] + sorted(components.items())
+    body = "".join("| `%s` | `%s` |\n" % row for row in rows)
+    return ("# Source pins\n\n<!-- k515-pins:begin -->\n| Key | Value |\n|---|---|\n%s%s<!-- k515-pins:end -->\n"
+            % (body, extra))

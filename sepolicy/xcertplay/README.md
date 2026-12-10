@@ -1,13 +1,15 @@
 # CarPlay policy (gate SE-2)
 
 `system_ext/private/` holds the complete `xcertplay_app` policy for LibreHU-xcertplay-app. It is in no build:
-`fyt-options.mk` refuses `FYT_WITH_XCERTPLAY := true`; `sepolicy.mk` and again `BoardConfig.mk` (on the
-final lists) refuse any policy directory of `SYSTEM_EXT_*`, `PRODUCT_*`, `BOARD_VENDOR`, `BOARD_ODM`,
-`BOARD_SEPOLICY_DIRS` or `BOARD_PLAT_*` whose path contains `xcertplay`; `BoardConfig.mk` also runs
-`tools/check-inputs.py no-xcertplay` on those directories, which refuses one whose real path is an
-xcertplay directory (a symlink under another name) or whose files name `xcertplay_app`,
-`librehu_carplay`, `@LIBREHU_CARPLAY` or `org.librehu.carplay` outside a comment (a copy), and refuses
-any `PRODUCT_PACKAGES` entry containing `xcertplay` or `carplay`. The developer manifest does not sync
+`fyt-options.mk` refuses `FYT_WITH_XCERTPLAY := true`; `sepolicy.mk`, `BoardConfig.mk` and, on the final
+lists after every BoardConfig (Lineage's included), `Android.mk` refuse any policy directory of
+`SYSTEM_EXT_*`, `PRODUCT_*`, `BOARD_VENDOR`, `BOARD_ODM`, `BOARD_SEPOLICY_DIRS`, `BOARD_PLAT_*` or the
+prebuilt `BOARD_SYSTEM_EXT_PREBUILT_DIR`/`BOARD_PRODUCT_PREBUILT_DIR` whose path contains `xcertplay` in any
+letter case. `BoardConfig.mk` and `Android.mk` also run `tools/check-inputs.py no-xcertplay` on those
+directories, which refuses a listed directory that does not exist, one whose real path (or a file's, through
+a symlink) is an xcertplay path, and one whose files name `xcertplay_app`, `librehu_carplay`,
+`@LIBREHU_CARPLAY` or `org.librehu.carplay` (any case) outside a comment (a copy). `BoardConfig.mk` refuses
+any `PRODUCT_PACKAGES` entry containing `xcertplay` or `carplay` in any case. The developer manifest does not sync
 the app project either.
 
 Facts at the app pin `bad72bf4c8a01c32fd2b26456e8d8e420ecdca2c`:

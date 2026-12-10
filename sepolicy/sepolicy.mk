@@ -11,8 +11,8 @@
 # Not aggregated, by contract: the FM agent's fragment (only after RD-1, init-selinux.md §4.6), the
 # early-KMS fallback policy (not built). The FM agent directory is added separately after RD-1.
 
-ifndef DEVICE_PATH
-  $(error sepolicy.mk: DEVICE_PATH is not set)
+ifneq ($(DEVICE_PATH),device/fyt/ums512_1h10)
+  $(error sepolicy.mk: DEVICE_PATH is '$(DEVICE_PATH)', not device/fyt/ums512_1h10)
 endif
 ifndef FYT_FYTMCUD_DIR
   $(error sepolicy.mk: FYT_FYTMCUD_DIR is not set (copy of external/fytmcud in the Android tree))
@@ -39,10 +39,10 @@ include $(DEVICE_PATH)/sepolicy/fyt-variant.mk
 # ---- Generated placeholders ----------------------------------------------------------------------
 # Unknown partition numbers and sysfs paths are written as @GEN:<gate>:<key>@ and filled from gate
 # records. Any left in an installed or policy input stops every build variant; there is no override.
-# FYT_GEN_SCAN_CMD (fyt-options.mk) runs tools/check-inputs.py placeholders over the device's installed
-# inputs (rootdir, sepolicy, config.fs, overlay, permissions, VINTF files), the selected unit, the
-# kernel stage's modules/ and the android/ directory of every component in the build, following
-# symlinks. It exits 0 (none), 1 (placeholders found) or 2 (missing or unreadable input). Only 0
+# FYT_GEN_SCAN_CMD (fyt-options.mk) runs tools/check-inputs.py placeholders over FYT_GEN_SCAN_ROOTS:
+# this repository except tools/, tests/ and the other units, the selected unit, the whole kernel stage
+# and every component checkout in the build except its tests/, following symlinks. Android.mk runs it
+# again before any file this device or its kernel stage installs. It exits 0 (none), 1 (placeholders found) or 2 (missing or unreadable input). Only 0
 # passes: a scan that could not read its inputs proves nothing. The exit status is the last word.
 # Host evaluators without $(shell) skip this; check-android-device.py scans installed inputs itself.
 ifndef FYT_GEN_SCAN_CMD
@@ -101,13 +101,15 @@ else
 endif
 
 # CarPlay (SE-2): sepolicy/xcertplay/ is staged for review and in no build until SE-2 (sepolicy/xcertplay/README.md).
-# No policy directory list may name an xcertplay directory, in any spelling or at any depth.
-# BoardConfig.mk repeats this on the final lists and also checks real paths and file contents.
+# No policy directory list (the prebuilt system_ext/product policy included) may name an xcertplay
+# directory, in any letter case or at any depth. BoardConfig.mk repeats this and also checks real paths
+# and file contents; Android.mk repeats both on the final lists, after every BoardConfig.
 FYT_POLICY_DIR_VARS := SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS BOARD_VENDOR_SEPOLICY_DIRS \
     BOARD_ODM_SEPOLICY_DIRS BOARD_SEPOLICY_DIRS PRODUCT_PUBLIC_SEPOLICY_DIRS PRODUCT_PRIVATE_SEPOLICY_DIRS \
-    BOARD_PLAT_PUBLIC_SEPOLICY_DIR BOARD_PLAT_PRIVATE_SEPOLICY_DIR
+    BOARD_PLAT_PUBLIC_SEPOLICY_DIR BOARD_PLAT_PRIVATE_SEPOLICY_DIR \
+    BOARD_SYSTEM_EXT_PREBUILT_DIR BOARD_PRODUCT_PREBUILT_DIR
 $(call fyt-require-origin,FYT_POLICY_DIR_VARS,file,set only by sepolicy.mk)
-ifneq ($(findstring xcertplay,$(foreach v,$(FYT_POLICY_DIR_VARS),$($(v)))),)
+ifneq ($(findstring xcertplay,$(foreach v,$(FYT_POLICY_DIR_VARS),$($(v))) $(call fyt-lc,$(foreach v,$(FYT_POLICY_DIR_VARS),$($(v))))),)
   $(error sepolicy.mk: xcertplay policy listed before SE-2)
 endif
 

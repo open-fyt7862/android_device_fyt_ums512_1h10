@@ -109,10 +109,30 @@ class XcertplayTest(CheckInputsCase):
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("names the SE-2 CarPlay domain", result.stdout)
 
-    def test_comments_and_missing_directories_pass(self):
+    def test_comments_pass_and_missing_directories_fail(self):
         s.write(self.path("policy", "file.te"), "# xcertplay_app lives in sepolicy/xcertplay (SE-2)\n")
-        result = self.run_tool("no-xcertplay", self.path("policy"), self.path("not-there"))
+        result = self.run_tool("no-xcertplay", self.path("policy"))
         self.assertEqual(result.returncode, 0, result.stdout)
+        # Before: a listed directory that did not exist was skipped, so the guard proved nothing about it.
+        result = self.run_tool("no-xcertplay", self.path("policy"), self.path("not-there"))
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("listed policy directory is missing", result.stdout)
+        s.write(self.path("a-file"), "x\n")
+        self.assertEqual(self.run_tool("no-xcertplay", self.path("a-file")).returncode, 2)
+
+    def test_any_letter_case_and_symlinked_files_are_found(self):
+        gated = os.path.join(s.ROOT, "sepolicy", "xcertplay", "system_ext", "private", "seapp_contexts")
+        os.makedirs(self.path("linked"))
+        os.symlink(gated, self.path("linked", "seapp_contexts"))
+        result = self.run_tool("no-xcertplay", self.path("linked"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("resolves to", result.stdout)
+        os.makedirs(self.path("XcertPlay-policy"))
+        self.assertEqual(self.run_tool("no-xcertplay", self.path("XcertPlay-policy")).returncode, 1)
+        s.write(self.path("upper", "a.te"), "type XCERTPLAY_APP, domain;\n")
+        result = self.run_tool("no-xcertplay", self.path("upper"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("names the SE-2 CarPlay domain", result.stdout)
 
 
 if __name__ == "__main__":

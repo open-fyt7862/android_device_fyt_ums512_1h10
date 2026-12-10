@@ -5,7 +5,13 @@
 # Gate switches are set in lineage_ums512_1h10.mk and validated by fyt-options.mk.
 #
 
+# DEVICE_PATH names every include below: a command-line, `make -e` or `override` value would win over
+# this := (an environment value does not).
+$(if $(filter-out undefined file environment,$(origin DEVICE_PATH)),$(error fyt: DEVICE_PATH has origin '$(origin DEVICE_PATH)'; only the device makefiles may set it))
 DEVICE_PATH := device/fyt/ums512_1h10
+ifneq ($(DEVICE_PATH),device/fyt/ums512_1h10)
+$(error fyt: DEVICE_PATH is '$(DEVICE_PATH)', not device/fyt/ums512_1h10)
+endif
 
 include $(DEVICE_PATH)/fyt-options.mk
 

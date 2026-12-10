@@ -72,7 +72,7 @@ class StageKernelTest(StageCase):
         out = self.staged()
         with open(os.path.join(out, "fyt-kernel-stage.sha256"), encoding="utf-8") as source:
             lines = source.read().splitlines()
-        self.assertEqual(lines[0], "# fyt-kernel-stage 2")
+        self.assertEqual(lines[0], "# fyt-kernel-stage 3")
         self.assertIn("# unit %s" % s.UNIT, lines)
         self.assertIn("# dtb %s" % s.DTB_NAME, lines)
         for rel in ("tools/stage-kernel.py", "tools/gen-modules-rc.py", "tools/check-modules.py",
@@ -85,6 +85,8 @@ class StageKernelTest(StageCase):
         self.assertIn("# release %s" % s.RELEASE, lines)
         self.assertIn("# kernel-head %s" % s.KERNEL_HEAD, lines)
         self.assertIn("# modules-head %s" % s.MODULES_HEAD, lines)
+        self.assertIn("# driver-commit %s" % s.DRIVER_COMMIT, lines)
+        self.assertIn("# input %s k515-prepare-state" % s.sha256(self.inputs["state"]), lines)
         self.assertIn("# image-length %d" % os.path.getsize(self.inputs["image"]), lines)
         module_inputs = [line for line in lines if line.startswith("# module-input ")]
         self.assertEqual(len(module_inputs), 5)
@@ -441,8 +443,42 @@ class ParentContractTest(StageCase):
         self.edit_manifest(out, "# kernel-head %s\n" % s.KERNEL_HEAD, "")
         self.assertFailsWith(self.verify(out), "needs exactly one kernel-head header")
         out = self.staged("four")
-        self.edit_manifest(out, "# fyt-kernel-stage 2", "# fyt-kernel-stage 1")
-        self.assertFailsWith(self.verify(out), "first line must be '# fyt-kernel-stage 2'")
+        self.edit_manifest(out, "# fyt-kernel-stage 3", "# fyt-kernel-stage 2")
+        self.assertFailsWith(self.verify(out), "first line must be '# fyt-kernel-stage 3'")
+        out = self.staged("five")
+        self.edit_manifest(out, "# driver-commit %s\n" % s.DRIVER_COMMIT, "")
+        self.assertFailsWith(self.verify(out), "needs exactly one driver-commit header")
+
+    def test_prepare_state_binds_the_driver_commit(self):
+        # Before: the stage named no fyt-kernel-drivers commit; the prepare state was recorded by hash only.
+        out = os.path.join(self.tmp, "stage")
+        state = self.inputs["state"]
+        for text, message in (
+                (s.prepare_state_text(driver="abc"), "driver-pin is not a full commit"),
+                (s.prepare_state_text(mode="baseline"), "mode baseline"),
+                (s.prepare_state_text(kernel_head="3" * 40), "kernel-head %s, --build-result records" % ("3" * 40)),
+                (s.prepare_state_text(modules_head="3" * 40), "modules-head %s, --build-result" % ("3" * 40)),
+                (s.prepare_state_text().replace("driver-pin %s\n" % s.DRIVER_COMMIT, ""), "missing driver-pin"),
+                (s.prepare_state_text().replace("k515-prepare-state 1", "k515-prepare-state 2"),
+                 "not a k515 prepare state")):
+            with self.subTest(message=message):
+                s.write(state, text)
+                s.write(self.inputs["provenance"], s.provenance_text(self.inputs))
+                self.assertFailsWith(self.stage(out), message)
+        s.write(state, s.prepare_state_text())
+        s.write(self.inputs["provenance"], s.provenance_text(self.inputs))
+        # A state edited after the build no longer has the hash the provenance recorded.
+        s.write(state, s.prepare_state_text(driver="5" * 40))
+        self.assertFailsWith(self.stage(out), "--build-provenance records")
+        s.write(self.inputs["provenance"], s.provenance_text(self.inputs).replace(
+            "/.k515-prepare-state\n", "/other-state\n"))
+        self.assertFailsWith(self.stage(out), "needs exactly one 'sha256 <hex> %s/.k515-prepare-state'"
+                             % self.inputs["workspace"])
+        copy = shutil.copyfile(state, os.path.join(self.tmp, "state-copy"))
+        s.write(self.inputs["provenance"], s.provenance_text(self.inputs))
+        self.assertFailsWith(self.stage(out, prepare_state=copy), "--prepare-state %s is not" % copy)
+        self.assertFalse(os.path.exists(out))
+        self.assertEqual(self.stage(out).returncode, 0)
 
 
 if __name__ == "__main__":

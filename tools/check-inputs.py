@@ -5,14 +5,17 @@
       Every ROOT (file or directory) must exist. Each regular file under it except *.md is searched
       for a generated placeholder `@GEN:<GATE>:<key>@` (sepolicy/README.md §5). Symlinks are followed:
       a dangling one is an error, a directory reached twice is scanned once. Prints each file that
-      holds one with the first line number. sepolicy/sepolicy.mk runs this over the device's installed
-      inputs, the selected unit, the kernel stage's modules/ and every enabled component's android/
-      directory.
+      holds one with the first line number. sepolicy/sepolicy.mk (configuration) and Android.mk (before
+      installation) run this over FYT_GEN_SCAN_ROOTS of fyt-options.mk: the device repository but its
+      tools/, tests/ and other units, the selected unit, the whole kernel stage and every enabled
+      component checkout but its tests/.
   check-inputs.py no-xcertplay DIR...
-      SE-2 guard (sepolicy/xcertplay/README.md). DIR is every policy directory of the build. None may
-      have `xcertplay` in its name or real path, and no file in it may name the CarPlay domain, seinfo,
-      signer or package (`xcertplay_app`, `librehu_carplay`, `@LIBREHU_CARPLAY`, `org.librehu.carplay`)
-      outside a `#` comment. A DIR that does not exist is skipped (the policy build refuses it anyway).
+      SE-2 guard (sepolicy/xcertplay/README.md). DIR is every policy directory of the build. Each must
+      exist and be a directory (a listed directory that cannot be read proves nothing). None may have
+      `xcertplay` in its name or real path, in any letter case; no file in it may resolve (through a
+      symlink) to an xcertplay path or name the CarPlay domain, seinfo, signer or package
+      (`xcertplay_app`, `librehu_carplay`, `@LIBREHU_CARPLAY`, `org.librehu.carplay`, any case) outside
+      a `#` comment.
 
 Exit status: 0 clean, 1 found, 2 usage or read error (a scan that could not read its inputs proves
 nothing). Python stdlib only; writes no bytecode.
@@ -26,7 +29,7 @@ import os  # noqa: E402
 import re  # noqa: E402
 
 PLACEHOLDER_RE = re.compile(rb"@GEN:[A-Z0-9-]+:[^@\n]+@")
-XCERTPLAY_RE = re.compile(rb"xcertplay_app|librehu_carplay|@LIBREHU_CARPLAY|org\.librehu\.carplay")
+XCERTPLAY_RE = re.compile(rb"xcertplay_app|librehu_carplay|@LIBREHU_CARPLAY|org\.librehu\.carplay", re.I)
 SKIP_SUFFIXES = (".md",)
 
 
@@ -93,13 +96,17 @@ def cmd_no_xcertplay(dirs):
         if "xcertplay" in directory.lower():
             found.append("%s: policy directory named xcertplay" % directory)
             continue
-        if not os.path.lexists(directory):
-            continue
+        if not os.path.isdir(directory):
+            raise ReadError("%s: listed policy directory is missing or not a directory" % directory)
         real = os.path.realpath(directory)
         if "xcertplay" in real.lower():
             found.append("%s: resolves to %s" % (directory, real))
             continue
         for path in files_under(directory):
+            real = os.path.realpath(path)
+            if "xcertplay" in real.lower():
+                found.append("%s: resolves to %s" % (path, real))
+                continue
             for number, line in enumerate(read(path).split(b"\n"), 1):
                 if XCERTPLAY_RE.search(line.split(b"#", 1)[0]):
                     found.append("%s:%d: names the SE-2 CarPlay domain, seinfo, signer or package" % (path, number))

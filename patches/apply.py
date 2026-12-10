@@ -15,11 +15,15 @@ temporary index whose objects go to a temporary object directory (the project's 
 alternate), and `git write-tree` runs there. The project's index, object database and working tree
 are never written by verify, record or the state check of apply. An index entry marked skip-worktree
 or assume-unchanged hides working-tree changes from `git diff`, so it is drift. git runs without
-replace objects (refs/replace, GIT_REPLACE_REF_BASE), without fsmonitor and without the caller's
-GIT_DIR, index, object-directory, namespace or config-injection variables.
+replace objects (refs/replace, GIT_REPLACE_REF_BASE), without fsmonitor or the untracked cache, without
+the system and global (user) git config and attributes, with every setting that decides what counts as
+changed fixed on its command line (GIT_FIXED: file mode, full stat data, no line-ending rewriting,
+submodules never ignored), and without the caller's GIT_DIR, index, object-directory, namespace or
+config-injection variables.
 
   unpatched  HEAD == inputCommit, index tree == inputTree, working tree == index, nothing untracked
-             (ignored files count: .gitignore, info/exclude or core.excludesFile must not hide a file)
+             or ignored (`git ls-files --others` without exclude rules: .gitignore, info/exclude and
+             core.excludesFile cannot hide a file, and an ignored file is drift like any other)
   patched    index tree == resultTree, working tree == index, nothing untracked or ignored, and HEAD is either
              inputCommit (staged by `apply`) or a commit whose parent is inputCommit and whose tree is
              resultTree (the developer committed the staged series)
@@ -72,7 +76,17 @@ class Failure(Exception):
 GIT_SCRUBBED = ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIR",
                 "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE",
                 "GIT_SHALLOW_FILE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CEILING_DIRECTORIES",
-                "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS")
+                "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_CONFIG_SYSTEM",
+                "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_ATTR_NOSYSTEM", "GIT_ATTR_SOURCE",
+                "GIT_NO_LAZY_FETCH", "GIT_QUARANTINE_PATH", "GIT_PREFIX", "GIT_IMPLICIT_WORK_TREE")
+# Settings that decide what git reports as changed, fixed on the command line (which wins over every
+# config file, the project's own included). No fsmonitor: a stale monitor answer would hide working-tree
+# changes from `git diff`. No untracked cache: a stale cache could hide an untracked file. Stat data
+# trusted in full: core.checkStat=minimal, core.trustctime=false, core.ignoreStat or core.fileMode=false
+# would hide edits or mode-only drift. No line-ending or attribute rewriting; submodules never ignored.
+GIT_FIXED = ("-c", "core.autocrlf=false", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+             "-c", "core.attributesFile=" + os.devnull, "-c", "core.fileMode=true", "-c", "core.checkStat=default",
+             "-c", "core.trustctime=true", "-c", "core.ignoreStat=false", "-c", "diff.ignoreSubmodules=none")
 
 
 def git(repo, *args, env=None, check=True, stdin=None):
@@ -80,14 +94,13 @@ def git(repo, *args, env=None, check=True, stdin=None):
     for name in list(full_env):
         if name in GIT_SCRUBBED or name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
             full_env.pop(name)
-    full_env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    # No replace objects, and no system or global (user) git config or attributes: only the project's
+    # own config is read, and GIT_FIXED overrides what matters in it.
+    full_env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                    GIT_ATTR_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
     if env:
         full_env.update(env)
-    # No fsmonitor: a stale monitor answer would hide working-tree changes from `git diff`. No untracked
-    # cache: a stale cache could hide an untracked file.
-    result = subprocess.run(["git", "--no-replace-objects", "-C", repo, "-c", "core.autocrlf=false",
-                             "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
-                             "-c", "core.attributesFile=" + os.devnull, *args],
+    result = subprocess.run(["git", "--no-replace-objects", "-C", repo, *GIT_FIXED, *args],
                             capture_output=True, text=True, env=full_env, input=stdin)
     if check and result.returncode:
         raise Failure("%s: git %s: %s" % (repo, " ".join(args), (result.stderr or result.stdout).strip()))
@@ -249,7 +262,8 @@ def state_of(repo, project):
     if hidden:
         return "drifted", "skip-worktree or assume-unchanged entries: %s" % " ".join(hidden[:5])
     index_tree_id = index_tree(repo)
-    if git(repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode:
+    if git(repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none",
+           check=False).returncode:
         return "drifted", "working tree differs from the index"
     untracked = untracked_files(repo)
     if untracked:
@@ -334,7 +348,8 @@ def cmd_record(args):
         head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").stdout.strip()
         head_tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
         if index_tree(repo) != head_tree or hidden_entries(repo) or git(
-                repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode or \
+                repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none",
+                check=False).returncode or \
                 untracked_files(repo):
             raise Failure("%s: record needs a clean, unpatched checkout at its input commit" % path)
         with tempfile.TemporaryDirectory(prefix="fyt-patch-index-") as tmp:

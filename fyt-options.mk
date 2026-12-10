@@ -19,7 +19,12 @@ FYT_OPTIONS_MK_INCLUDED := true
 # tools/release-manifest.py). Build tools live in this device repository; every owned userspace
 # component is its own project in the Android tree. Nothing is copied in from the parent repository.
 # -----------------------------------------------------------------------------
+# Checked before the include it names, without helpers (they are not loaded yet).
+$(if $(filter-out undefined file environment,$(origin FYT_DEVICE_PATH)),$(error fyt: FYT_DEVICE_PATH has origin '$(origin FYT_DEVICE_PATH)'; only the device makefiles may set it))
 FYT_DEVICE_PATH := device/fyt/ums512_1h10
+ifneq ($(FYT_DEVICE_PATH),device/fyt/ums512_1h10)
+$(error fyt: FYT_DEVICE_PATH is '$(FYT_DEVICE_PATH)', not device/fyt/ums512_1h10)
+endif
 include $(FYT_DEVICE_PATH)/fyt-unit.mk
 FYT_FYTMCUD_DIR := vendor/librehu/fytmcud
 FYT_REVERSECAM_DIR := vendor/librehu/reversecam
@@ -93,14 +98,29 @@ endif
 #   panfrost  manifests/experiments/pb1-mesa-panfrost.xml adds freedesktop Mesa 65315b54f0d5 at
 #             $(FYT_MESA_PANFROST_DIR), beside the untouched AOSP project. Its android/Android.mk builds
 #             the Panfrost GLES modules with BOARD_MESA3D_USES_MESON_BUILD.
-# With `aosp` the tree is only for the pre-product `m nothing` route: Android.mk and fyt-bootimg.mk
-# fail every product image and image goal (system, vendor, boot, super, droid, dist, OTA) until PB-1
-# selects `panfrost`, so no image without a GLES driver can be produced.
+# With `aosp` the tree is only for the pre-product `m nothing` route: below, every goal but `nothing`
+# is refused at configuration; Android.mk makes every product goal (the -nodeps image goals included)
+# and image file fail at Ninja time, and fyt-bootimg.mk's recipe refuses boot.img, until PB-1 selects
+# `panfrost`, so no image without a GLES driver can be produced.
 ifeq ($(filter aosp panfrost,$(FYT_PB1_MESA)),)
 $(error fyt: FYT_PB1_MESA must be aosp or panfrost, got '$(FYT_PB1_MESA)')
 endif
 ifeq ($(FYT_PB1_MESA),panfrost)
 $(call fyt-require-file,$(FYT_MESA_PANFROST_DIR)/android/Android.mk,PB-1 experiment manifest manifests/experiments/pb1-mesa-panfrost.xml)
+endif
+# Allowed goals with `aosp`: exactly the documented pre-product check, `m nothing`. soong_ui evaluates
+# this file (product and board configuration) with MAKECMDGOALS set to the real goals before Soong,
+# Kati or Ninja run, so `m droid`, `m vendorimage`, `m vnod`, `m systemimage-nodeps`, a module, a file
+# path and every other goal stop here. Kati's own pass sees only parse-time goals and
+# get_build_var/lunch see none, so an empty list is allowed here; with no goal (`m`, `m dist`) Ninja
+# builds `droid`, which Android.mk makes fail, as it does every product goal and image file.
+$(foreach v,FYT_PB1_ALLOWED_GOALS FYT_PB1_REFUSED_MAKE_GOALS,$(call fyt-require-origin,$(v),undefined,set only by fyt-options.mk))
+FYT_PB1_ALLOWED_GOALS := nothing
+FYT_PB1_REFUSED_MAKE_GOALS := $(strip $(filter-out $(FYT_PB1_ALLOWED_GOALS),$(MAKECMDGOALS)))
+ifneq ($(FYT_PB1_MESA),panfrost)
+ifneq ($(FYT_PB1_REFUSED_MAKE_GOALS),)
+$(error fyt: FYT_PB1_MESA := $(FYT_PB1_MESA) builds no GLES driver; only the pre-product `m nothing` route is allowed until PB-1 selects panfrost (manifests/README.md); refused goal(s): $(FYT_PB1_REFUSED_MAKE_GOALS))
+endif
 endif
 
 # FM-WL1 and Bluetooth path: sepolicy/fyt-variant.mk validates FYT_MCU_VARIANT (default|fmwl1) and
@@ -181,6 +201,7 @@ REVERSECAM_GATE_EARLY_KMS := $(FYT_GATE_REVERSECAM_EARLY_KMS)
 FYT_REVERSECAM_GATES_SET := $(call fyt-options-snapshot,$(FYT_REVERSECAM_GATE_VARS))
 $(foreach v,$(FYT_REVERSECAM_GATE_VARS),$(call fyt-require-origin,$(v),file,set only by fyt-options.mk from the FYT_GATE_REVERSECAM_* switches))
 FYT_REVERSECAM_ADAPTERS_MK := $(FYT_REVERSECAM_DIR)/android/reversecam-adapters.mk
+$(call fyt-require-origin,FYT_REVERSECAM_ADAPTERS_MK,file,set only by fyt-options.mk; it names the file included next)
 $(call fyt-require-file,$(FYT_REVERSECAM_ADAPTERS_MK),reverse-camera adapter contract)
 include $(FYT_REVERSECAM_ADAPTERS_MK)
 $(foreach v,$(FYT_REVERSECAM_GATE_VARS) $(FYT_REVERSECAM_OUTPUT_VARS),$(call fyt-require-origin,$(v),file,after reversecam-adapters.mk it must still come from a makefile))
@@ -224,25 +245,35 @@ FYT_CHECK_STOCK_FILES_CMD := python3 $(FYT_CHECK_STOCK_FILES) --contract $(FYT_V
     -- $(FYT_STOCK_FILES)
 
 # -----------------------------------------------------------------------------
-# Input scans (tools/check-inputs.py). sepolicy/sepolicy.mk runs the @GEN placeholder scan over every
-# installed device input, the selected unit, the kernel stage's lists/rc/modules and the android/
-# directory of every component the build includes; BoardConfig.mk runs the SE-2 xcertplay guard over
-# the final policy directory lists.
+# Input scans (tools/check-inputs.py). sepolicy/sepolicy.mk runs the @GEN placeholder scan over the
+# roots below at configuration time and Android.mk runs it again before any file this device or its
+# kernel stage installs; BoardConfig.mk and Android.mk (after every BoardConfig) run the SE-2 xcertplay
+# guard over the policy directory lists.
 # -----------------------------------------------------------------------------
 FYT_CHECK_INPUTS := $(FYT_TOOLS_DIR)/check-inputs.py
+# Device: every top-level entry of this repository (installed files, policy, makefiles, sources of the
+# device helpers, patches and manifests) except the host tools and tests, which quote the placeholder
+# syntax, and the units/ directory, of which only the selected unit is scanned.
+FYT_GEN_SCAN_DEVICE_EXCLUDED := $(addprefix $(FYT_DEVICE_PATH)/,tests tools units fyt-config.local.mk)
+# Components: the whole checkout (sources, Android.bp, installed config, android/) except tests/;
+# android/ is named explicitly, so a missing component fails the scan instead of being skipped.
+FYT_GEN_SCAN_COMPONENT_DIRS := $(FYT_FYTMCUD_DIR) $(FYT_REVERSECAM_DIR) $(FYT_AGDSPD_DIR) \
+    $(FYT_AUDIO_HAL_DIR) $(FYT_BLUETOOTH_HAL_DIR) \
+    $(if $(filter true,$(FYT_WITH_LIBREHU_SERVICE)),$(FYT_LIBREHU_DIR)) \
+    $(if $(filter true,$(FYT_WITH_FM_RADIO)),$(FYT_FM_HAL_DIR))
 FYT_GEN_SCAN_ROOTS := \
-    $(addprefix $(FYT_DEVICE_PATH)/,rootdir sepolicy config.fs overlay permissions manifest.xml \
-        framework_compatibility_matrix.xml units/$(FYT_UNIT)) \
-    $(FYT_KERNEL_STAGE)/modules \
-    $(addsuffix /android,$(FYT_FYTMCUD_DIR) $(FYT_REVERSECAM_DIR) $(FYT_AGDSPD_DIR) $(FYT_AUDIO_HAL_DIR) \
-        $(FYT_BLUETOOTH_HAL_DIR)) \
-    $(if $(filter true,$(FYT_WITH_LIBREHU_SERVICE)),$(FYT_LIBREHU_DIR)/android) \
-    $(if $(filter true,$(FYT_WITH_FM_RADIO)),$(FYT_FM_HAL_DIR)/android)
+    $(filter-out $(FYT_GEN_SCAN_DEVICE_EXCLUDED),$(wildcard $(FYT_DEVICE_PATH)/*)) \
+    $(FYT_DEVICE_PATH)/units/$(FYT_UNIT) \
+    $(FYT_KERNEL_STAGE) \
+    $(foreach d,$(FYT_GEN_SCAN_COMPONENT_DIRS),$(d)/android \
+        $(filter-out $(d)/android $(d)/tests,$(wildcard $(d)/*)))
 FYT_GEN_SCAN_CMD := python3 $(FYT_CHECK_INPUTS) placeholders $(FYT_GEN_SCAN_ROOTS)
 FYT_XCERTPLAY_CHECK_CMD := python3 $(FYT_CHECK_INPUTS) no-xcertplay
 
-# Candidate/release only (run below, after the origin checks): the device and vendor projects are
-# clean checkouts of the exact commits the tree's single release manifest pins
+# Candidate/release only (run below, after the origin checks): every project the tree's single release
+# manifest pins (device, vendor, components, patched and other Android projects, the PB-1 experiment)
+# is a clean checkout of its commit (patched projects at their recorded result tree), and the kernel
+# stage carries the kernel, modules and fyt-kernel-drivers commits the manifest records
 # (tools/release-manifest.py check-tree).
 FYT_RELEASE_MANIFEST_TOOL := $(FYT_TOOLS_DIR)/release-manifest.py
 FYT_SOURCE_COMMITS_CMD := python3 $(FYT_RELEASE_MANIFEST_TOOL) check-tree --top . --unit $(FYT_UNIT)
@@ -256,7 +287,8 @@ FYT_FILE_ORIGIN_VARS := FYT_DEVICE_PATH FYT_TOOLS_DIR FYT_KERNEL_STAGE FYT_KERNE
     FYT_LIBREHU_PRODUCT_MK FYT_LIBREHU_APP_MODULE FYT_FM_HAL_PACKAGE \
     FYT_REVERSECAM_ADAPTERS_MK FYT_REVERSECAM_GATE_VARS FYT_REVERSECAM_OUTPUT_VARS FYT_REVERSECAM_PRESET_VARS \
     FYT_REVERSECAM_GATES_SET FYT_REVERSECAM_EXPECTED_PACKAGES FYT_FYTMCUD_PACKAGE FYT_FYTMCUD_OTHER_PACKAGE \
-    FYT_CHECK_INPUTS FYT_GEN_SCAN_ROOTS FYT_GEN_SCAN_CMD FYT_XCERTPLAY_CHECK_CMD \
+    FYT_CHECK_INPUTS FYT_GEN_SCAN_DEVICE_EXCLUDED FYT_GEN_SCAN_COMPONENT_DIRS FYT_GEN_SCAN_ROOTS \
+    FYT_GEN_SCAN_CMD FYT_XCERTPLAY_CHECK_CMD FYT_PB1_ALLOWED_GOALS FYT_PB1_REFUSED_MAKE_GOALS \
     FYT_RELEASE_MANIFEST_TOOL FYT_SOURCE_COMMITS_CMD
 $(call fyt-require-origin,FYT_FILE_ORIGIN_VARS,file,the list of checked variables itself)
 $(foreach v,$(FYT_FILE_ORIGIN_VARS),$(call fyt-require-origin,$(v),file,set only by the device makefiles))

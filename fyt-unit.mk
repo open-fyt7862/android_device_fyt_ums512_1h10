@@ -16,7 +16,14 @@ $(if $(filter-out undefined file,$(origin FYT_UNIT_LOADED)),$(error fyt: include
 ifndef FYT_UNIT_LOADED
 FYT_UNIT_LOADED := true
 
+# FYT_DEVICE_PATH names the helpers included next, so it is checked before that include, without
+# helpers: not from the command line, `make -e` or `override` (an environment value loses to the :=),
+# and exactly the device path.
+$(if $(filter-out undefined file environment,$(origin FYT_DEVICE_PATH)),$(error fyt: FYT_DEVICE_PATH has origin '$(origin FYT_DEVICE_PATH)'; only the device makefiles may set it))
 FYT_DEVICE_PATH := device/fyt/ums512_1h10
+ifneq ($(FYT_DEVICE_PATH),device/fyt/ums512_1h10)
+$(error fyt: FYT_DEVICE_PATH is '$(FYT_DEVICE_PATH)', not device/fyt/ums512_1h10)
+endif
 include $(FYT_DEVICE_PATH)/fyt-helpers.mk
 $(call fyt-require-origin,FYT_DEVICE_PATH,file,set only by the device makefiles)
 
@@ -104,10 +111,17 @@ endif
 ifneq ($(call fyt-unit-name-residue,$(FYT_UNIT))$(filter -% %-,$(FYT_UNIT)),)
 $(error fyt: FYT_UNIT '$(FYT_UNIT)' is not a unit name: use only a-z, 0-9 and '-', not first or last)
 endif
-ifeq ($(FYT_HAVE_SHELL),ok)
-ifneq ($(shell test $$(printf '%s' '$(FYT_UNIT)' | wc -c) -le 63 && echo ok),ok)
+# Length in make itself (one word per character once the residue is empty), so it holds without $(shell).
+ifneq ($(word 64,$(call fyt-unit-name-chars,$(FYT_UNIT))),)
 $(error fyt: FYT_UNIT '$(FYT_UNIT)' is longer than 63 characters)
 endif
+# Where the unit may come from: developer, the command line, the environment or a makefile (the local
+# file's parsed value or fyt-config.mk); candidate/release, only fyt-unit.mk's own override. `make -e`
+# (environment override), `override` in another makefile and automatic values are refused.
+ifeq ($(FYT_BUILD_KIND),developer)
+$(call fyt-require-origin,FYT_UNIT,command_line environment file,a developer unit comes only from the command line or the environment or fyt-config.local.mk or fyt-config.mk)
+else
+$(call fyt-require-origin,FYT_UNIT,override,a $(FYT_BUILD_KIND) unit is FYT_BUILD_UNIT of fyt-build.mk)
 endif
 FYT_UNIT_DIR := $(FYT_DEVICE_PATH)/units/$(FYT_UNIT)
 $(call fyt-require-origin,FYT_UNIT_DIR,file,set only by fyt-unit.mk)

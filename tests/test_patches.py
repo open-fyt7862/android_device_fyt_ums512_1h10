@@ -262,6 +262,49 @@ class ApplyTest(unittest.TestCase):
         os.unlink(os.path.join(self.repo, "hidden.h"))
         self.assertEqual(self.tool("verify").returncode, 0)
 
+    def test_gitignored_files_and_directories_are_drift(self):
+        # A tracked .gitignore, an ignored directory and a nested repository all count as drift.
+        self.assertEqual(self.tool("apply").returncode, 0)
+        clean_status = s.git(self.repo, "status", "--porcelain")
+        s.write(os.path.join(self.repo, ".git", "info", "exclude"), "out/\nnested/\n*.log\n")
+        for rel, message in (("out/obj.o", "out/obj.o"), ("nested", "nested/"), ("build.log", "build.log")):
+            with self.subTest(rel=rel):
+                if rel == "nested":
+                    s.init_repo(os.path.join(self.repo, "nested"), {"n.txt": "n\n"})
+                else:
+                    s.write(os.path.join(self.repo, rel), "x\n")
+                # git status hides every one of them; the patch check does not.
+                self.assertEqual(s.git(self.repo, "status", "--porcelain"), clean_status)
+                self.assertFailsWith(self.tool("verify"), "untracked or ignored files: " + message)
+                target = os.path.join(self.repo, rel.split("/")[0])
+                shutil.rmtree(target) if os.path.isdir(target) else os.unlink(target)
+        os.unlink(os.path.join(self.repo, ".git", "info", "exclude"))
+        self.assertEqual(self.tool("verify").returncode, 0)
+
+    def test_user_and_project_git_config_cannot_hide_drift(self):
+        # Before: core.fileMode=false (project or user config) hid a mode-only change, and the user's
+        # global config was read.
+        import subprocess
+        self.assertEqual(self.tool("apply").returncode, 0)
+        os.chmod(os.path.join(self.repo, "b.txt"), 0o755)
+        s.git(self.repo, "config", "core.fileMode", "false")
+        self.assertEqual(s.git(self.repo, "diff", "--name-only"), "")
+        self.assertFailsWith(self.tool("verify"), "working tree differs from the index")
+        s.git(self.repo, "config", "--unset", "core.fileMode")
+        config = s.write(os.path.join(self.tmp, "gitconfig"), "[core]\n\tfileMode = false\n\tcheckStat = minimal\n"
+                         "\ttrustctime = false\n")
+        result = subprocess.run([sys.executable, TOOL, "verify", "--top", self.top, "--lock", self.lock,
+                                 "--patches-dir", self.patches], capture_output=True, text=True,
+                                env=dict(os.environ, GIT_CONFIG_GLOBAL=config, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("working tree differs from the index", result.stderr)
+        os.chmod(os.path.join(self.repo, "b.txt"), 0o644)
+        self.assertEqual(self.tool("verify").returncode, 0)
+        tool = load_tool()
+        for key in ("core.fileMode=true", "core.checkStat=default", "core.trustctime=true", "core.ignoreStat=false",
+                    "core.fsmonitor=false", "core.untrackedCache=false"):
+            self.assertIn(key, tool.GIT_FIXED)
+
     def test_replace_refs_do_not_fake_the_patch_commit(self):
         # Before: a replace ref gave a foreign HEAD the input commit as parent.
         with open(self.lock, encoding="utf-8") as source:

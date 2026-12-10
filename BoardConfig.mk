@@ -6,7 +6,13 @@
 # kernel-5.15/specs/android-vendor.md §1 (IR-F15); anything else carries its own reason.
 #
 
+# DEVICE_PATH names every include below: a command-line, `make -e` or `override` value would win over
+# this := (an environment value does not).
+$(if $(filter-out undefined file environment,$(origin DEVICE_PATH)),$(error fyt: DEVICE_PATH has origin '$(origin DEVICE_PATH)'; only the device makefiles may set it))
 DEVICE_PATH := device/fyt/ums512_1h10
+ifneq ($(DEVICE_PATH),device/fyt/ums512_1h10)
+$(error fyt: DEVICE_PATH is '$(DEVICE_PATH)', not device/fyt/ums512_1h10)
+endif
 
 include $(DEVICE_PATH)/fyt-options.mk
 
@@ -185,13 +191,14 @@ $(error fyt: FM policy in BOARD_VENDOR_SEPOLICY_DIRS without FYT_WITH_FM_RADIO)
 endif
 endif
 
-# SE-2 (sepolicy/xcertplay/README.md): no CarPlay policy in any build, checked on the final directory
-# lists of every policy variable: no directory named or resolving to an xcertplay path, and no listed
-# directory whose files name the CarPlay domain, seinfo, signer or package (a copy of the gated files
-# under another name). fyt-options.mk already refuses FYT_WITH_XCERTPLAY := true.
+# SE-2 (sepolicy/xcertplay/README.md): no CarPlay policy in any build, checked on the directory lists
+# of every policy variable (Android.mk repeats it after every BoardConfig, Lineage's included): every
+# listed directory exists, none is named or resolves to an xcertplay path in any letter case, and no
+# file in one names the CarPlay domain, seinfo, signer or package (a copy of the gated files under
+# another name). fyt-options.mk already refuses FYT_WITH_XCERTPLAY := true.
 FYT_ALL_POLICY_DIRS := $(strip $(foreach v,$(FYT_POLICY_DIR_VARS),$($(v))))
 $(call fyt-require-origin,FYT_ALL_POLICY_DIRS,file,set only by BoardConfig.mk)
-ifneq ($(findstring xcertplay,$(FYT_ALL_POLICY_DIRS)),)
+ifneq ($(findstring xcertplay,$(FYT_ALL_POLICY_DIRS) $(call fyt-lc,$(FYT_ALL_POLICY_DIRS))),)
 $(error fyt: xcertplay policy listed before SE-2: $(FYT_ALL_POLICY_DIRS))
 endif
 ifeq ($(FYT_HAVE_SHELL),ok)
@@ -266,7 +273,7 @@ endif
 endif
 
 # No CarPlay app before SE-2 (LibreHU-xcertplay-app, package org.librehu.carplay), from any makefile.
-FYT_CARPLAY_PACKAGES := $(strip $(foreach p,$(PRODUCT_PACKAGES),$(if $(findstring xcertplay,$(p))$(findstring carplay,$(p))$(findstring CarPlay,$(p))$(findstring Carplay,$(p)),$(p))))
+FYT_CARPLAY_PACKAGES := $(strip $(foreach p,$(PRODUCT_PACKAGES),$(if $(findstring xcertplay,$(p))$(findstring carplay,$(p))$(findstring CarPlay,$(p))$(findstring Carplay,$(p))$(findstring xcertplay,$(call fyt-lc,$(p)))$(findstring carplay,$(call fyt-lc,$(p))),$(p))))
 $(call fyt-require-origin,FYT_CARPLAY_PACKAGES,file,set only by BoardConfig.mk)
 ifneq ($(FYT_CARPLAY_PACKAGES),)
 $(error fyt: CarPlay package(s) listed before SE-2: $(FYT_CARPLAY_PACKAGES))
