@@ -35,9 +35,11 @@ inherits it (nativecamera imports no `exec*`/`system`/`popen`, so this is only a
 
 ## Symbols
 
-nativecamera imports 16 names from libgui **[src: attrib.json]**. 13 are defined by the shim; 3 are left to
-libgui (`DisplayState::DisplayState()`, `LayerMetadata::LayerMetadata()`, LayerMetadata vtable: present on
-14, `LayerMetadata` layout unchanged **[src]**).
+nativecamera imports 16 names from libgui **[src: attrib.json]**. 15 are defined by the shim; only
+`DisplayState::DisplayState()` is left to libgui (present on 14). The first image build showed that
+`android::LayerMetadata::LayerMetadata()` and `vtable for android::LayerMetadata` do not exist on 14: the class
+moved to `android::gui::LayerMetadata` (`libs/gui/include/gui/LayerMetadata.h`), so its mangled names changed
+**[src]**. See "LayerMetadata" below.
 
 | Symbol (as nativecamera imports it) | On 14 | What the shim does |
 |---|---|---|
@@ -47,6 +49,8 @@ libgui (`DisplayState::DisplayState()`, `LayerMetadata::LayerMetadata()`, LayerM
 | `SurfaceComposerClient::createSurface(String8 const&, u32, u32, int, u32 flags, SurfaceControl* parent, LayerMetadata)` | changed | 14 `createSurface(name, w, h, format, int32 flags, parent ? parent->getHandle() : nullptr, metadata, nullptr)` |
 | `SurfaceComposerClient::getInternalDisplayToken()` | removed | `getPhysicalDisplayToken(getPhysicalDisplayIds().front())`; SurfaceFlinger lists the default display first (`SurfaceFlinger.cpp:689-703`) **[src]** |
 | `SurfaceComposerClient::getDisplayInfo(sp<IBinder> const&, DisplayInfo*)` | removed | fills the Android 10 `DisplayInfo` (below) |
+| `LayerMetadata::LayerMetadata()` (`_ZN7android13LayerMetadataC1Ev`) | renamed (`android::gui::`) | placement-constructs a real `android::gui::LayerMetadata` (C2 exported too) |
+| `vtable for android::LayerMetadata` (`_ZTVN7android13LayerMetadataE`) | renamed | shim-owned 7-slot data object, filled at load time with a copy of `android::gui::LayerMetadata`'s vtable |
 | `SurfaceControl::getSurface() const` | non-const only | calls 14 `getSurface()` |
 | `Transaction::setPosition/show/setLayer` | present | Android 10 object → side table (below); else libgui's |
 | `Transaction::setCrop(sp<SurfaceControl> const&, Rect const&)` | present | Android 10 object → no-op (below); else libgui's |
@@ -102,6 +106,49 @@ BLASTBufferQueue when nativecamera queues buffers) get the 32-byte Android 10 vt
 `build/soong/cc/config/global.go`]**. The shim's constructor wrappers put libgui's vtables back (both the
 Transaction and its `mDisplayStates` vector) when they find nativecamera's.
 
+## LayerMetadata
+
+How nativecamera uses it **[src: disassembly, decoded APS2 `.rela.dyn`]**:
+
+- **One construction**, at 0x4d4c4: `LayerMetadata()` (imported C1, PLT) on a stack temporary at sp+0xbb0.
+  The next stack object starts at sp+0xbe0, so the slot is 48 bytes.
+- **Passed to `createSurface` as Itanium by-value**: nativecamera passes the temporary's address in x7 (8th
+  argument; x8 holds the `sp<SurfaceControl>` result slot). No copy is made. After the call it destroys the
+  temporary itself (0x4d518 → 0x4f500), as the ABI says the caller does.
+- **The destructor is inline (0x4f500)**: it loads the vtable address from the GOT (0xdf5d0, a
+  `R_AARCH64_GLOB_DAT` relocation; no `R_AARCH64_COPY` relocation exists in the binary: 816 ABS64 + 16
+  GLOB_DAT in `.rela.dyn`, 231 JUMP_SLOT in `.rela.plt`), stores `vtable+16` into the object, destroys the
+  map at +8 inline (libc++ `__hash_table` dtor: frees the node list starting at +0x10 of the map), and calls
+  the empty, inline `Parcelable` destructor. **No virtual call is made through the vtable, and no slot is
+  read.**
+- The only other caller of that destructor (0x77688) is inside the inline destructors of Android 10
+  `Transaction`'s `mComposerStates` map (layer_state_t). The shim never adds anything to an Android 10
+  Transaction's own maps, so it does not run with entries **[inf]**.
+
+Layouts: Android 10 is vptr + `std::unordered_map<uint32_t, std::vector<uint8_t>> mMap`
+(`q-native/libs/gui/include/gui/LayerMetadata.h:27-28`); Android 14 `android::gui::LayerMetadata` has exactly
+the same members (`LayerMetadata.h:37-38`) **[src]**. Both use libc++ `std::__1` (the same ABI), so both are 48
+bytes, 8-aligned, map at +8 (map is 40 bytes). The shim `static_assert`s size 48, alignment 8 and map size 40.
+
+vtables: Android 10 `Parcelable` has `~Parcelable`, `writeToParcel`, `readFromParcel` (6 vtable entries for
+LayerMetadata, counting offset-to-top and typeinfo); Android 14 `Parcelable` adds `getStability()` at the end
+(`binder/Parcelable.h:68`), so 7 entries, with the destructor slots unchanged at 2-3 **[src]**.
+
+What the shim does:
+
+- `LayerMetadata()` (C1 and C2) placement-constructs a real `android::gui::LayerMetadata` in the 48 bytes. So
+  the object the createSurface shim receives is a genuine 14 object (its vptr is libgui's), and
+  `createSurface` copies it into 14's `createSurface` with the real copy constructor. No conversion needed.
+- `_ZTVN7android13LayerMetadataE` is a writable 56-byte (7-slot) `STT_OBJECT` owned by the shim. An ELF
+  constructor in the shim, which runs after libgui's and before any nativecamera code, copies libgui's
+  `_ZTVN7android3gui13LayerMetadataE` into it (`dlsym`; if that is not exported, it takes the vtable from a
+  freshly built object's vptr). Because there is no COPY relocation, the executable does not fix the size; and
+  since nothing calls through it, its contents only matter for hygiene: an object carrying it is still a valid
+  14 LayerMetadata.
+- The inline Android 10 destructor then runs against a 14 object: it overwrites the vptr (harmless) and frees
+  the map with nativecamera's own libc++ code, which matches the 14 layout (same libc++ ABI, map empty
+  anyway: nativecamera never sets metadata).
+
 ## `getDisplayInfo` values
 
 nativecamera reads only `w` and `h` for its layout (0x4d438-0x4d444, branches at 0x4d5c8-0x4d99c) and logs
@@ -126,15 +173,18 @@ nativecamera would take a different layout branch.
 - `clang++ -std=c++17 -Wall -Wextra -Werror` compiles the file against the real lineage-21.0 libutils
   headers and hand-written stand-ins for the gui/ui headers (the real ones need AIDL-generated headers).
   The stand-ins copy only the 14 declarations the shim uses.
-- The 17 exported names, read back from the object with `nm`, are exactly nativecamera's 13 libgui imports
-  that the shim must own plus the 4 constructors; each demangles to the parameter list the shim's function
-  has.
+- The 20 exported names, read back from the object with `nm`, are nativecamera's 15 libgui imports the shim
+  owns plus 4 Transaction constructors and the LayerMetadata C2 constructor (the regex in `postbuild-check.sh`
+  matches all 20 on that object). Each demangles to the parameter list of the shim function behind it.
+- The 14 header for `android::gui::LayerMetadata` was not used directly (stand-in with the same members and
+  Parcelable virtuals); the `static_assert`s run again against the real header in the tree build.
 - Android 10 offsets (`DisplayInfo`, Transaction cookie slot, client allocation size) against
   nativecamera's own inline code.
 
 ## Not verified
 
-- Building against the real 14 headers (gate: the first `m`).
+- Building against the real 14 headers (gate: the next `m`; the LayerMetadata `static_assert`s must hold).
+- Re-run the symbol resolver on the new image: 0 unresolved symbols for `/system/bin/nativecamera`.
 - That 14 libgui really binds its Transaction vtable through the GOT (the shim is safe either way).
 - Kernel 4.14 not setting `AT_SECURE` for the domain change in permissive mode (gate: logcat shows
   "libgui shim active").
