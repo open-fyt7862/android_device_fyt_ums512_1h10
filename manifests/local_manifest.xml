@@ -38,6 +38,10 @@
   <project path="frameworks/base" name="LineageOS/android_frameworks_base" remote="github"
            revision="d4d76baa424bd1c634ac6f3a537d4b1c0b03ae15" upstream="lineage-21.0" groups="pdk-cw-fs,pdk-fs" />
 
+  <remove-project name="LineageOS/android_packages_modules_Connectivity" />
+  <project path="packages/modules/Connectivity" name="LineageOS/android_packages_modules_Connectivity" remote="github"
+           revision="965d387f90f22d20c3cba4dc90fd900f2e1b7ed0" upstream="lineage-21.0" />
+
   <!-- FMRadio: LineageOS's app installs a libfmjni that replaces FYT's (the pinned blob check fails). -->
   <remove-project name="LineageOS/android_packages_apps_FMRadio" />
 </manifest>

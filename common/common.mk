@@ -143,6 +143,25 @@ PRODUCT_PACKAGES += \
     fyt_system_symlinks
 
 # -----------------------------------------------------------------------------
+# Android 14 on the stock 4.14 kernel and Android 10 vendor
+# -----------------------------------------------------------------------------
+# nativecamera (reverse camera) has DT_NEEDED libhidltransport.so and libhwbinder.so. Android 14 still
+# builds both as empty compatibility libraries (symbols live in libhidlbase) but doesn't install them.
+PRODUCT_PACKAGES += \
+    libhidltransport \
+    libhwbinder
+
+# The stock kernel has no userfaultfd. Without this the boot image is compiled for the userfaultfd GC
+# and ART recompiles the boot classpath on every boot.
+PRODUCT_ENABLE_UFFD_GC := false
+
+# FYT's /oem apps target SDK 17 and com.syu.ms is 32-bit only: Android 14 shows a warning dialog for each
+# on launch. Platform apps on a head unit, so turn both dialogs off.
+PRODUCT_SYSTEM_PROPERTIES += \
+    debug.wm.disable_deprecated_target_sdk_dialog=1 \
+    debug.wm.disable_deprecated_abi_dialog=1
+
+# -----------------------------------------------------------------------------
 # Proprietary FYT system files (extract-files.sh -> vendor/fyt/ums512_1h10)
 # -----------------------------------------------------------------------------
 

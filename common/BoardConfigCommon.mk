@@ -215,6 +215,8 @@ BOARD_HAS_NO_SELECT_BUTTON := true
 # FCM: LineageOS 21's framework compatibility matrices start at level 5 (hardware/interfaces
 # compatibility_matrices: the Q/level-4 matrix was removed upstream). The stock vendor manifest says
 # target-level 4. Nothing here can change that; see README "LineageOS 21 port status".
+# The stock vendor also declares Unisoc vendor.sprd.* HALs that are in no AOSP matrix: list them (optional).
+DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += $(FYT_COMMON_PATH)/vintf/framework_compatibility_matrix.xml
 # -----------------------------------------------------------------------------
 
 # -----------------------------------------------------------------------------

@@ -24,6 +24,11 @@ declare -a order=(
   "frameworks/base|frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch"
   "frameworks/base|frameworks/base/0003-fyt-p4-acc-power.patch"
   "frameworks/base|frameworks/base/0004-fyt-skip-oem-apps.patch"
+  # TrebleDroid BPF tolerance (Apache-2.0, authors kept in each patch header): the stock 4.14 kernel has no
+  # BPF JIT, and without 0002 netbpfload exits and init reboots the unit (reboot_on_failure).
+  "packages/modules/Connectivity|packages/modules/Connectivity/0001-td-allow-failing-to-load-bpf-programs.patch"
+  "packages/modules/Connectivity|packages/modules/Connectivity/0002-td-ignore-bpf-jit-sysctl-on-4.14.patch"
+  "packages/modules/Connectivity|packages/modules/Connectivity/0003-td-revert-netd-abort-on-init-fail.patch"
 )
 
 for entry in "${order[@]}"; do
