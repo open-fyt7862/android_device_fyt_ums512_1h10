@@ -75,7 +75,8 @@ have no such line), and the default binary is built without the bridge release.
 ## 4. Offline checks (run from this device directory)
 
 ```sh
-# Placeholders left (must print nothing before any build; sepolicy.mk enforces the same rule)
+# Placeholders left (must print nothing and exit 1 before any build; sepolicy.mk enforces the same rule
+# and also stops on exit 2, a scan that could not read its inputs)
 grep -rnE --exclude='*.md' --exclude='*.mk' '@GEN:[A-Z0-9-]+:[^@]+@' rootdir sepolicy config.fs
 # Default build: no restart-bridge or force_ro writes, no unbounded waits in the board .rc (V-IN-02 subset)
 grep -nE '^\s*(wait_for_prop|wait |exec)|^on property:|^\s*write .*(wake_lock|wake_unlock|force_ro)' rootdir/etc/init/hw/*.rc

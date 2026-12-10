@@ -9,6 +9,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
@@ -22,11 +23,17 @@ from test_make_gates import CANDIDATE_BUILD_MK  # noqa: E402
 
 TOOL = os.path.join(s.ROOT, "tools", "release-manifest.py")
 DEVELOPER = os.path.join(s.ROOT, "manifests", "local_manifest.xml")
-EXPERIMENT = os.path.join(s.ROOT, "manifests", "experiments", "pb1-mesa-panfrost.xml")
+EXPERIMENT = "manifests/experiments/pb1-mesa-panfrost.xml"
+
+
+def vendor_inputs(unset=()):
+    files = {rel: {"requiredWhen": when, "sha256": "UNSET" if rel in unset else s.sha256_bytes(rel.encode())}
+             for rel, when in s.STOCK_FILES.items()}
+    return json.dumps({"schemaVersion": 1, "unit": s.UNIT, "stockBuild": "35420", "files": files}, indent=1) + "\n"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
-class ReleaseManifestTest(unittest.TestCase):
+class ReleaseCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="fyt-release-")
         self.device = s.copy_device(os.path.join(self.tmp, "device"), order=None)
@@ -40,14 +47,15 @@ class ReleaseManifestTest(unittest.TestCase):
         self.vendor = os.path.join(self.tmp, "vendor")
         self.vendor_commit = s.init_repo(self.vendor, {
             "verify-files.py": "# verifier\n",
-            "units/%s/private-inputs.json" % s.UNIT: "{}\n"})
+            "verifier-contract.json": json.dumps(s.VENDOR_CONTRACT, indent=2) + "\n",
+            "units/%s/private-inputs.json" % s.UNIT: vendor_inputs()})
         self.out = os.path.join(self.tmp, "release.xml")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def generate(self, device_commit=None, vendor_commit=None, experiments=(), out=None):
-        args = ["generate", "--developer", DEVELOPER, "--device-repo", self.device,
+        args = ["generate", "--device-repo", self.device,
                 "--device-commit", device_commit or self.candidate_commit, "--vendor-repo", self.vendor,
                 "--vendor-commit", vendor_commit or self.vendor_commit, "-o", out or self.out]
         for experiment in experiments:
@@ -61,6 +69,8 @@ class ReleaseManifestTest(unittest.TestCase):
     def projects(self, path):
         return {p.get("path"): p for p in ET.parse(path).getroot().findall("project")}
 
+
+class ReleaseManifestTest(ReleaseCase):
     def test_release_pins_device_vendor_and_every_component(self):
         result = self.generate()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -144,6 +154,73 @@ class ReleaseManifestTest(unittest.TestCase):
         s.write(snapshot, "<manifest>\n%s</manifest>\n" % rows.replace(self.vendor_commit, "b" * 40))
         self.assertFailsWith(s.run_tool(TOOL, "check-snapshot", "--release", self.out, "--snapshot", snapshot),
                              "vendor/fyt/ums512_1h10 is")
+
+
+class PinnedInputsTest(ReleaseCase):
+    """Inputs come only from the pinned commits. Each case passed before the second-pass fixes."""
+
+    def vendor_commit_with(self, rel, text):
+        s.write(os.path.join(self.vendor, rel), text)
+        s.git(self.vendor, "add", "-A")
+        s.git(self.vendor, "commit", "-q", "-m", "change " + rel)
+        return s.git(self.vendor, "rev-parse", "HEAD")
+
+    def test_working_tree_manifest_edits_are_ignored(self):
+        # Before: --developer and --experiment were read from the working tree.
+        path = os.path.join(self.device, "manifests", "local_manifest.xml")
+        with open(path, encoding="utf-8") as source:
+            text = source.read()
+        s.write(path, text.replace("</manifest>", '  <project path="evil" name="evil" remote="github" '
+                                                  'revision="%s" />\n</manifest>' % ("e" * 40)))
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("evil", self.projects(self.out))
+
+    def test_manifest_paths_must_be_inside_the_commit(self):
+        for bad in (DEVELOPER, "../x.xml", "manifests/../fyt-build.mk"):
+            result = s.run_tool(TOOL, "generate", "--device-repo", self.device, "--device-commit",
+                                self.candidate_commit, "--vendor-repo", self.vendor, "--vendor-commit",
+                                self.vendor_commit, "--developer", bad, "-o", self.out)
+            self.assertFailsWith(result, "must be a path inside the device commit")
+        self.assertFailsWith(self.generate(experiments=["manifests/local_manifest.xml"]), "under manifests/experiments/")
+        self.assertFailsWith(self.generate(experiments=["manifests/experiments/none.xml"]), "has no")
+
+    def test_vendor_commit_needs_the_verifier_contract(self):
+        os.unlink(os.path.join(self.vendor, "verifier-contract.json"))
+        s.git(self.vendor, "commit", "-q", "-am", "drop contract")
+        self.assertFailsWith(self.generate(vendor_commit=s.git(self.vendor, "rev-parse", "HEAD")),
+                             "verifier-contract.json")
+        bad = dict(s.VENDOR_CONTRACT, unset="NONE")
+        commit = self.vendor_commit_with("verifier-contract.json", json.dumps(bad))
+        self.assertFailsWith(self.generate(vendor_commit=commit), "this device tree calls the verifier as")
+
+    def test_unset_required_inputs_are_refused(self):
+        # Before: an UNSET-only vendor commit (the current lineage-22.2 tip) made a release manifest.
+        commit = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT,
+                                         vendor_inputs(unset=("vendor/etc/bluetooth/bt_configure_rf.ini",)))
+        self.assertFailsWith(self.generate(vendor_commit=commit),
+                             "required private inputs still UNSET: vendor/etc/bluetooth/bt_configure_rf.ini")
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_device_stock_files_must_be_vendor_records(self):
+        inputs = json.loads(vendor_inputs())
+        del inputs["files"]["vendor/etc/wifi_board_config_aa.ini"]
+        commit = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT, json.dumps(inputs))
+        self.assertFailsWith(self.generate(vendor_commit=commit),
+                             "vendor/etc/wifi_board_config_aa.ini is installed but not listed")
+        inputs = json.loads(vendor_inputs())
+        inputs["files"]["vendor/etc/bluetooth/bt_configure_rf.ini"]["requiredWhen"] = "never"
+        contract = dict(s.VENDOR_CONTRACT, requiredWhen=dict(s.VENDOR_CONTRACT["requiredWhen"],
+                        never={"bluetoothPathA": False, "bluetoothPathB": False}))
+        self.vendor_commit_with("verifier-contract.json", json.dumps(contract))
+        commit = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT, json.dumps(inputs))
+        self.assertFailsWith(self.generate(vendor_commit=commit), "is not required on Bluetooth path A")
+
+    def test_vendor_stock_build_must_match_the_device_unit(self):
+        inputs = json.loads(vendor_inputs())
+        inputs["stockBuild"] = "35421"
+        commit = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT, json.dumps(inputs))
+        self.assertFailsWith(self.generate(vendor_commit=commit), "FYT_UNIT_STOCK_BUILD")
 
 
 if __name__ == "__main__":

@@ -29,17 +29,31 @@ endif
 ifndef FYT_BLUETOOTH_HAL_DIR
   $(error sepolicy.mk: FYT_BLUETOOTH_HAL_DIR is not set)
 endif
+# FYT_HAVE_SHELL (below) comes from fyt-helpers.mk; without it the placeholder scan would be skipped.
+ifndef FYT_HELPERS_MK_INCLUDED
+  $(error sepolicy.mk: include fyt-options.mk (and with it fyt-helpers.mk) first)
+endif
 
 include $(DEVICE_PATH)/sepolicy/fyt-variant.mk
 
 # ---- Generated placeholders ----------------------------------------------------------------------
 # Unknown partition numbers and sysfs paths are written as @GEN:<gate>:<key>@ and filled from gate
 # records. Any left in an installed file stops every build variant; there is no override.
-FYT_GEN_PLACEHOLDER_FILES := $(strip $(shell grep -rlE --exclude='*.md' --exclude='*.mk' \
+# grep exits 0 (placeholders found), 1 (none) or 2 (error: missing or unreadable input). Only 1
+# passes: a scan that could not read its inputs proves nothing. The exit status is the last word.
+# Host evaluators without $(shell) skip this; check-android-device.py scans installed inputs itself.
+ifeq ($(FYT_HAVE_SHELL),ok)
+FYT_GEN_SCAN := $(shell LC_ALL=C grep -rlE --exclude='*.md' --exclude='*.mk' \
     '@GEN:[A-Z0-9-]+:[^@]+@' $(DEVICE_PATH)/rootdir $(DEVICE_PATH)/sepolicy $(DEVICE_PATH)/config.fs \
-    2>/dev/null))
-ifneq ($(FYT_GEN_PLACEHOLDER_FILES),)
+    2>&1; echo "FYT_GEN_SCAN_STATUS=$$?")
+FYT_GEN_SCAN_STATUS := $(lastword $(FYT_GEN_SCAN))
+FYT_GEN_PLACEHOLDER_FILES := $(filter-out FYT_GEN_SCAN_STATUS=%,$(FYT_GEN_SCAN))
+ifeq ($(FYT_GEN_SCAN_STATUS),FYT_GEN_SCAN_STATUS=0)
   $(error sepolicy.mk: unresolved @GEN placeholders in: $(FYT_GEN_PLACEHOLDER_FILES) (see sepolicy/README.md §5))
+endif
+ifneq ($(FYT_GEN_SCAN_STATUS),FYT_GEN_SCAN_STATUS=1)
+  $(error sepolicy.mk: @GEN placeholder scan failed ($(FYT_GEN_SCAN_STATUS)): $(FYT_GEN_PLACEHOLDER_FILES))
+endif
 endif
 
 # ---- Device policy -------------------------------------------------------------------------------

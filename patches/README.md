@@ -36,11 +36,14 @@ and changes nothing. Committing the staged series is allowed: a commit whose par
 whose tree is the result tree counts as applied.
 
 `BoardConfig.mk` runs `apply.py verify --top .` at every configuration, so `m` fails while any project is
-unpatched or has drifted.
+unpatched or has drifted. `verify` and the state check of `apply` are read-only: the index tree is computed in a
+temporary index with a temporary object directory (the project's objects as an alternate), git environment
+variables such as `GIT_INDEX_FILE` from the caller are ignored, and skip-worktree or assume-unchanged entries
+count as drift because they hide working-tree edits from `git diff`.
 
 Changing a patch or a pin: update the patch files and the manifest pin, sync, reset the projects to the new
 input commits, then run `apply.py record --top "$PWD"` and commit the new `series.lock`. `record` uses a
-temporary index and does not modify the projects.
+temporary index and object directory and does not modify the projects.
 
 The full resolved LineageOS manifest remains gate AV-PIN1 (`manifests/README.md`). These repository pins
 are enough to make the patch series deterministic before that full snapshot is recorded.

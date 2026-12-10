@@ -13,6 +13,7 @@ import sys
 
 sys.dont_write_bytecode = True
 
+import json  # noqa: E402
 import os  # noqa: E402
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
@@ -44,11 +45,13 @@ override FYT_BUILD_GATE_FYT_FM_PACKAGES :=
 
 
 def find_vendor_repo():
-    """FYT_VENDOR_REPO, else a sibling vendor checkout (same worktree name first) whose verifier has
-    the --stock-build interface."""
+    """FYT_VENDOR_REPO; else ../vendor (the parent repository's kernel-5.15/android/repos/ layout);
+    else a sibling vendor checkout (same worktree name first). The verifier must have the
+    --stock-build interface."""
     name = "android_vendor_fyt_ums512_1h10-lineage-22.2"
     worktree = os.path.basename(s.ROOT)
     candidates = [os.environ.get("FYT_VENDOR_REPO", ""),
+                  os.path.join(s.ROOT, "..", "vendor"),
                   os.path.join(s.ROOT, "..", "..", "..", name, ".worktrees", worktree),
                   os.path.join(s.ROOT, "..", name),
                   os.path.join(s.ROOT, "..", "..", "..", name)]
@@ -61,7 +64,7 @@ def find_vendor_repo():
     return None
 
 
-class MakeGateTest(unittest.TestCase):
+class MakeGateBase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.base = tempfile.mkdtemp(prefix="fyt-make-")
@@ -97,6 +100,8 @@ class MakeGateTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout[-2000:])
         self.assertIn(message, result.stderr)
 
+
+class MakeGateTest(MakeGateBase):
     # -- default developer configuration ---------------------------------------------------------
 
     def test_developer_configuration_passes_with_every_verification(self):
@@ -128,7 +133,8 @@ class MakeGateTest(unittest.TestCase):
         vendor_repo = find_vendor_repo()
         if vendor_repo is None:
             self.skipTest("android_vendor_fyt_ums512_1h10 lineage-22.2 checkout not found (set FYT_VENDOR_REPO)")
-        shutil.copyfile(os.path.join(vendor_repo, "verify-files.py"), self.path(VENDOR, "verify-files.py"))
+        for name in ("verify-files.py", "verifier-contract.json"):
+            shutil.copyfile(os.path.join(vendor_repo, name), self.path(VENDOR, name))
         self.assertPasses(self.make()[0])
         s.write(self.path(VENDOR, "units", s.UNIT, "proprietary", "vendor/etc/bluetooth/bt_configure_rf.ini"), "x\n")
         result, _ = self.make()
@@ -260,6 +266,115 @@ class MakeGateTest(unittest.TestCase):
             self.assertIn(module, values["PRODUCT_PACKAGES"].split())
         self.edit(os.path.join(DEV, "lineage_ums512_1h10.mk"), "FYT_PB1_MESA := panfrost", "FYT_PB1_MESA := main")
         self.assertFails(self.make()[0], "FYT_PB1_MESA must be aosp or panfrost")
+
+
+class BypassRegressionTest(MakeGateBase):
+    """Each case passed configuration before the second-pass fixes; all must now fail closed."""
+
+    # -- include guards ---------------------------------------------------------------------------
+
+    GUARDS = ("FYT_HELPERS_MK_INCLUDED", "FYT_UNIT_LOADED", "FYT_OPTIONS_MK_INCLUDED")
+
+    def test_include_guard_from_environment_is_refused(self):
+        for guard in self.GUARDS:
+            with self.subTest(guard=guard):
+                self.assertFails(self.make(env={guard: "true"})[0],
+                                 "include guard %s has origin 'environment'" % guard)
+
+    def test_include_guard_from_command_line_is_refused(self):
+        for guard in self.GUARDS:
+            with self.subTest(guard=guard):
+                self.assertFails(self.make(args=(guard + "=true",))[0],
+                                 "include guard %s has origin 'command line'" % guard)
+
+    def test_shell_switch_cannot_be_turned_off(self):
+        with open(self.path(STAGE, "modules", "m1.list"), "a", encoding="utf-8") as out:
+            out.write("\n")
+        for how in ({"args": ("FYT_HAVE_SHELL=",)}, {"env": {"FYT_HAVE_SHELL": ""}}):
+            with self.subTest(how=how):
+                self.assertFails(self.make(**how)[0], "kernel stage verification")
+
+    def test_verification_commands_cannot_be_replaced(self):
+        with open(self.path(STAGE, "modules", "m1.list"), "a", encoding="utf-8") as out:
+            out.write("\n")
+        for var in ("FYT_KERNEL_STAGE_VERIFY_CMD", "FYT_PATCH_VERIFY_CMD", "FYT_VENDOR_VERIFY_CMD",
+                    "FYT_CHECK_STOCK_FILES_CMD", "FYT_STOCK_FILES"):
+            with self.subTest(var=var):
+                self.assertFails(self.make(args=(var + "=true",))[0], "%s has origin 'command line'" % var)
+
+    # -- fyt-config.local.mk is parsed, not included ----------------------------------------------
+
+    def local(self, text):
+        s.write(self.path(DEV, "fyt-config.local.mk"), text)
+
+    def test_local_config_cannot_override_a_check(self):
+        s.git(self.path("system", "core"), "reset", "-q", "--hard", "HEAD")
+        for text in ("FYT_UNIT := %s\noverride FYT_PATCH_VERIFY_CMD := true\n" % s.UNIT,
+                     "FYT_UNIT := %s\nFYT_PATCH_VERIFY_CMD = true\n" % s.UNIT,
+                     "FYT_UNIT := %s\n$(eval override FYT_PATCH_VERIFY_CMD := true)\n" % s.UNIT,
+                     "FYT_UNIT := %s\ninclude /dev/null\n" % s.UNIT,
+                     "FYT_UNIT := %s\nFYT_UNIT := %s\n" % (s.UNIT, s.UNIT),
+                     "FYT_UNIT := $(shell echo %s)\n" % s.UNIT,
+                     "FYT_UNIT := %s \\\n  more\n" % s.UNIT,
+                     "# only a comment\n",
+                     "FYT_UNIT ?= %s\n" % s.UNIT):
+            with self.subTest(text=text):
+                self.local(text)
+                self.assertFails(self.make()[0], "may set only FYT_UNIT")
+
+    def test_local_config_with_one_unit_line_and_comments_passes(self):
+        self.local("# my bench unit\n\nFYT_UNIT := %s\n" % s.UNIT)
+        result, values = self.make()
+        self.assertPasses(result)
+        self.assertEqual(values["FYT_UNIT"], s.UNIT)
+
+    def test_local_config_symlink_is_refused(self):
+        target = self.path("elsewhere.mk")
+        s.write(target, "FYT_UNIT := %s\n" % s.UNIT)
+        os.symlink(target, self.path(DEV, "fyt-config.local.mk"))
+        self.assertFails(self.make()[0], "not a symlink")
+
+    # -- @GEN scan ---------------------------------------------------------------------------
+
+    def test_placeholder_scan_error_stops_the_build(self):
+        os.unlink(self.path(DEV, "config.fs"))
+        self.assertFails(self.make()[0], "@GEN placeholder scan failed")
+
+    # -- installed stock files are a subset of what the verifier hashes ------------------------------
+
+    def vendor_manifest(self):
+        path = self.path(VENDOR, "units", s.UNIT, "private-inputs.json")
+        with open(path, encoding="utf-8") as source:
+            return path, json.load(source)
+
+    def test_installed_stock_file_must_be_in_the_vendor_manifest(self):
+        path, manifest = self.vendor_manifest()
+        del manifest["files"]["vendor/etc/wifi_board_config_aa.ini"]
+        s.write(path, json.dumps(manifest))
+        result, _ = self.make()
+        self.assertFails(result, "stock file coverage")
+        self.assertIn("vendor/etc/wifi_board_config_aa.ini is installed but not listed", result.stderr)
+
+    def test_new_device_stock_file_needs_a_vendor_record(self):
+        self.edit(os.path.join(DEV, "fyt-stock-files.mk"), "    etc/wifi_board_config_aa.ini\n",
+                  "    etc/wifi_board_config_aa.ini \\\n    etc/extra_board.ini\n")
+        s.write(self.path(VENDOR, "units", s.UNIT, "proprietary", "vendor", "etc", "extra_board.ini"), "x\n")
+        result, _ = self.make()
+        self.assertFails(result, "vendor/etc/extra_board.ini is installed but not listed")
+
+    def test_stock_file_must_be_required_on_the_selected_path(self):
+        contract = dict(s.VENDOR_CONTRACT, requiredWhen=dict(s.VENDOR_CONTRACT["requiredWhen"],
+                                                             **{"bluetooth-path-a": {"bluetoothPathA": False,
+                                                                                     "bluetoothPathB": False}}))
+        s.write(self.path(VENDOR, "verifier-contract.json"), json.dumps(contract))
+        self.assertFails(self.make()[0], "is not required on Bluetooth path A")
+
+    def test_vendor_contract_is_required_and_must_match_the_call(self):
+        os.unlink(self.path(VENDOR, "verifier-contract.json"))
+        self.assertFails(self.make()[0], "verifier-contract.json")
+        contract = dict(s.VENDOR_CONTRACT, arguments=["--unit", "<unit>", "--stock-build", "<value>"])
+        s.write(self.path(VENDOR, "verifier-contract.json"), json.dumps(contract))
+        self.assertFails(self.make()[0], "this device tree calls the verifier as")
 
 
 class OptionsOnlyTest(unittest.TestCase):

@@ -1,17 +1,21 @@
 # Load exactly one FYT 6315 unit. Shared device code must not contain model-specific values.
 #
 # The unit and the gate switches are fixed per build kind (fyt-build.mk):
-#   developer  FYT_UNIT from fyt-config.local.mk (git-ignored), the environment, or fyt-config.mk.
-#              The local file may not change any FYT_RECORDED_OPTIONS value.
+#   developer  FYT_UNIT from, in order: the command line, fyt-config.local.mk (git-ignored), the
+#              environment, fyt-config.mk. fyt-config.local.mk is never included: it is read by
+#              tools/fyt-local-config.py, which accepts exactly one `FYT_UNIT := <unit>` line (plus
+#              comments and blank lines) and refuses anything else, so the file can choose only the unit.
 #   candidate, release
 #              FYT_UNIT is FYT_BUILD_UNIT from fyt-build.mk. fyt-config.local.mk must not exist,
 #              FYT_UNIT must not come from the environment or command line, and every
 #              FYT_RECORDED_OPTIONS value must equal its FYT_BUILD_GATE_<switch> record.
+$(if $(filter-out undefined file,$(origin FYT_UNIT_LOADED)),$(error fyt: include guard FYT_UNIT_LOADED has origin '$(origin FYT_UNIT_LOADED)'; only fyt-unit.mk may set it))
 ifndef FYT_UNIT_LOADED
 FYT_UNIT_LOADED := true
 
 FYT_DEVICE_PATH := device/fyt/ums512_1h10
 include $(FYT_DEVICE_PATH)/fyt-helpers.mk
+$(call fyt-require-origin,FYT_DEVICE_PATH,file,set only by the device makefiles)
 
 # Gate switches. All are set with := in lineage_ums512_1h10.mk (fyt-options.mk validates them), and a
 # candidate/release commit records each one in fyt-build.mk.
@@ -38,10 +42,8 @@ fyt-check-recorded-option = $(if $(1),$(strip \
     $(error fyt: $(FYT_BUILD_KIND) build: $(1) is '$(strip $($(1)))' but fyt-build.mk records '$(strip $(FYT_BUILD_GATE_$(1)))'))))
 fyt-check-recorded-options = $(foreach v,$(FYT_RECORDED_OPTIONS),$(call fyt-check-recorded-option,$(v)))
 
-# $(call fyt-require-same,MESSAGE,BEFORE,AFTER)
-fyt-require-same = $(if $(1),$(if $(call fyt-streq,$(2),$(3)),,$(error fyt: $(1))))
-
 FYT_CONFIG_LOCAL_MK := $(FYT_DEVICE_PATH)/fyt-config.local.mk
+FYT_LOCAL_CONFIG_TOOL := $(FYT_DEVICE_PATH)/tools/fyt-local-config.py
 FYT_BUILD_RECORD_VARS := FYT_BUILD_UNIT $(addprefix FYT_BUILD_GATE_,$(FYT_RECORDED_OPTIONS))
 
 include $(FYT_DEVICE_PATH)/fyt-build.mk
@@ -53,9 +55,21 @@ endif
 ifeq ($(FYT_BUILD_KIND),developer)
 # Developer branch: records belong to candidate/release commits only.
 $(foreach v,$(FYT_BUILD_RECORD_VARS),$(call fyt-require-origin,$(v),undefined,only candidate or release commits record it in fyt-build.mk))
-FYT_OPTIONS_BEFORE_LOCAL := $(call fyt-options-snapshot,$(FYT_RECORDED_OPTIONS) FYT_BUILD_KIND)
--include $(FYT_CONFIG_LOCAL_MK)
-$(call fyt-require-same,$(FYT_CONFIG_LOCAL_MK) may set only FYT_UNIT; it changed a gate switch or the build kind,$(FYT_OPTIONS_BEFORE_LOCAL),$(call fyt-options-snapshot,$(FYT_RECORDED_OPTIONS) FYT_BUILD_KIND))
+ifneq ($(wildcard $(FYT_CONFIG_LOCAL_MK)),)
+ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-require-file,$(FYT_LOCAL_CONFIG_TOOL),fyt-config.local.mk parser)
+# Prints the unit on success, or the reason and no FYT_LOCAL_CONFIG_OK marker on failure.
+FYT_LOCAL_CONFIG_RESULT := $(shell python3 $(FYT_LOCAL_CONFIG_TOOL) $(FYT_CONFIG_LOCAL_MK) 2>&1 && echo FYT_LOCAL_CONFIG_OK)
+ifneq ($(lastword $(FYT_LOCAL_CONFIG_RESULT)),FYT_LOCAL_CONFIG_OK)
+$(error fyt: $(FYT_CONFIG_LOCAL_MK) may set only FYT_UNIT: $(FYT_LOCAL_CONFIG_RESULT))
+endif
+ifneq ($(words $(FYT_LOCAL_CONFIG_RESULT)),2)
+$(error fyt: $(FYT_LOCAL_CONFIG_TOOL) printed '$(FYT_LOCAL_CONFIG_RESULT)'; expected one unit name)
+endif
+# A plain assignment: a command-line FYT_UNIT still wins, an environment value does not.
+FYT_UNIT := $(firstword $(FYT_LOCAL_CONFIG_RESULT))
+endif # host evaluators without $(shell) ignore the local file and use -D FYT_UNIT or the default
+endif
 include $(FYT_DEVICE_PATH)/fyt-config.mk
 else
 # Candidate/release: nothing outside tracked files may choose the unit or a gate value.
@@ -71,6 +85,9 @@ override FYT_UNIT := $(FYT_BUILD_UNIT)
 $(call fyt-check-recorded-options)
 endif
 
+ifneq ($(words $(FYT_UNIT)),1)
+$(error fyt: FYT_UNIT must be exactly one unit name, got '$(FYT_UNIT)')
+endif
 FYT_UNIT_DIR := $(FYT_DEVICE_PATH)/units/$(FYT_UNIT)
 ifeq ($(wildcard $(FYT_UNIT_DIR)/unit.mk),)
 $(error FYT_UNIT '$(FYT_UNIT)' not found; expected $(FYT_UNIT_DIR)/unit.mk)

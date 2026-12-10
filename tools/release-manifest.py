@@ -5,13 +5,20 @@ The developer manifest (manifests/local_manifest.xml) follows the device and ven
 branch tips on purpose. A release manifest is the same file with both replaced by exact commits, plus
 any PB-1 experiment the release uses, and nothing else may name a branch or tag.
 
-  release-manifest.py generate --developer FILE --device-repo DIR --device-commit SHA
-                               --vendor-repo DIR --vendor-commit SHA [--experiment FILE ...] -o OUT
-      Checks that both commits exist; that the device commit's fyt-build.mk is `candidate` or
-      `release` and records FYT_BUILD_UNIT; that the vendor commit has verify-files.py and the unit's
-      private-inputs.json; and that the device commit's FYT_PB1_MESA matches the experiments given
-      (panfrost exactly when manifests/experiments/pb1-mesa-panfrost.xml is merged). Writes OUT
-      deterministically: equal inputs give equal bytes.
+  release-manifest.py generate --device-repo DIR --device-commit SHA --vendor-repo DIR --vendor-commit SHA
+                               [--developer PATH] [--experiment PATH ...] -o OUT
+      Every input is read with `git show <commit>:<path>` from the two pinned commits, never from a
+      working tree: the developer manifest (PATH in the device commit, default
+      manifests/local_manifest.xml), each experiment (PATH in the device commit, under
+      manifests/experiments/), the device build record and unit, and the vendor verifier, its
+      verifier-contract.json and the unit's private-inputs.json. Checks that both commits exist; that
+      the device commit's fyt-build.mk is `candidate` or `release` and records FYT_BUILD_UNIT and the
+      Bluetooth path; that the vendor contract is the interface the device calls; that the vendor
+      manifest names the unit and its FYT_UNIT_STOCK_BUILD; that every stock file of the device commit's
+      fyt-stock-files.mk on the recorded Bluetooth path is a vendor record required on that path, and
+      that no required record is UNSET; and that the device commit's FYT_PB1_MESA matches the
+      experiments given (panfrost exactly when manifests/experiments/pb1-mesa-panfrost.xml is merged).
+      Writes OUT deterministically: equal inputs give equal bytes.
   release-manifest.py check FILE
       Every project revision is a full 40-hex commit, the device, vendor and component projects are
       present, no path is listed twice, and every remote a project uses is defined or is a Lineage
@@ -34,7 +41,10 @@ import os  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
 import xml.etree.ElementTree as ET  # noqa: E402
+import importlib.util  # noqa: E402
 from xml.sax.saxutils import quoteattr  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 LINEAGE_MANIFEST_URL = "https://github.com/LineageOS/android.git"
 LINEAGE_MANIFEST_COMMIT = "05181905a9103bc867995b7fe95cac624ce7ec11"
@@ -44,6 +54,9 @@ VENDOR_PATH = "vendor/fyt/ums512_1h10"
 COMPONENT_PATHS = ("vendor/librehu/fytmcud", "vendor/librehu/reversecam", "vendor/librehu/agdspd",
                    "vendor/librehu/fyt-audio-hal", "vendor/librehu/fyt-bluetooth-hal")
 PB1_EXPERIMENT = "pb1-mesa-panfrost.xml"
+DEVELOPER_MANIFEST = "manifests/local_manifest.xml"
+EXPERIMENT_DIR = "manifests/experiments/"
+REL_PATH_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*")
 LINEAGE_REMOTES = ("github", "aosp")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 UNIT_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -80,6 +93,29 @@ def show(repo, sha, path):
         raise Failure("%s at %s has no %s" % (repo, sha, path))
 
 
+def load_stock_checker():
+    spec = importlib.util.spec_from_file_location("fyt_release_check_stock_files",
+                                                  os.path.join(HERE, "check-stock-files.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def commit_path(path, what, prefix=""):
+    if not isinstance(path, str) or not REL_PATH_RE.fullmatch(path) or not path.startswith(prefix) or \
+            any(segment in (".", "..") for segment in path.split("/")):
+        raise Failure("%s %r must be a path inside the device commit%s" % (what, path,
+                      " under %s" % prefix if prefix else ""))
+    return path
+
+
+def single(pattern, text, what):
+    values = re.findall(pattern, text, re.M)
+    if len(values) != 1:
+        raise Failure("%s must be set exactly once" % what)
+    return values[0]
+
+
 def device_record(repo, sha):
     build = show(repo, sha, "fyt-build.mk")
     kinds = re.findall(r"^override FYT_BUILD_KIND := (\S+)\s*$", build, re.M)
@@ -91,7 +127,12 @@ def device_record(repo, sha):
     units = re.findall(r"^override FYT_BUILD_UNIT := (\S+)\s*$", build, re.M)
     if len(units) != 1 or not UNIT_RE.fullmatch(units[0]):
         raise Failure("device %s: fyt-build.mk must record FYT_BUILD_UNIT exactly once" % sha)
-    show(repo, sha, "units/%s/unit.mk" % units[0])
+    unit_mk = show(repo, sha, "units/%s/unit.mk" % units[0])
+    stock_build = single(r"^FYT_UNIT_STOCK_BUILD := (\S+)\s*$", unit_mk,
+                         "device %s: units/%s/unit.mk FYT_UNIT_STOCK_BUILD" % (sha, units[0]))
+    bt = re.findall(r"^override FYT_BUILD_GATE_BOARD_BT_PATH_B :=[ ]*(\S*)\s*$", build, re.M)
+    if len(bt) != 1 or bt[0] not in ("", "true"):
+        raise Failure("device %s: fyt-build.mk must record FYT_BUILD_GATE_BOARD_BT_PATH_B once (empty or true)" % sha)
     product = show(repo, sha, "lineage_ums512_1h10.mk")
     mesa = re.findall(r"^FYT_PB1_MESA := (\S+)\s*$", product, re.M)
     if len(mesa) != 1:
@@ -99,17 +140,51 @@ def device_record(repo, sha):
     recorded = re.findall(r"^override FYT_BUILD_GATE_FYT_PB1_MESA := (\S*)\s*$", build, re.M)
     if recorded != mesa:
         raise Failure("device %s: fyt-build.mk records FYT_PB1_MESA %s, the product sets %s" % (sha, recorded, mesa))
-    return kinds[0], units[0], mesa[0]
+    return {"kind": kinds[0], "unit": units[0], "mesa": mesa[0], "stock_build": stock_build,
+            "path_a": bt[0] != "true"}
+
+
+def check_vendor(device_repo, device_sha, vendor_repo, vendor_sha, record):
+    """The vendor commit hashes every stock file the device commit installs, with nothing UNSET."""
+    checker = load_stock_checker()
+    show(vendor_repo, vendor_sha, "verify-files.py")
+    try:
+        table = checker.parse_contract(show(vendor_repo, vendor_sha, "verifier-contract.json"),
+                                       "vendor %s verifier-contract.json" % vendor_sha)
+        files = checker.parse_manifest(
+            show(vendor_repo, vendor_sha, "units/%s/private-inputs.json" % record["unit"]), record["unit"],
+            record["stock_build"], table, "vendor %s units/%s/private-inputs.json" % (vendor_sha, record["unit"]))
+        lists = checker.parse_stock_files_mk(show(device_repo, device_sha, "fyt-stock-files.mk"),
+                                             "device %s fyt-stock-files.mk" % device_sha)
+    except checker.Failure as failure:
+        raise Failure(str(failure))
+    stock = checker.stock_files_for(lists, record["path_a"])
+    failures = checker.check_subset(stock, files, table, record["path_a"])
+    if failures:
+        raise Failure("vendor %s: %s" % (vendor_sha, "; ".join(failures)))
+    unset = checker.unpinned(files, table, record["path_a"])
+    if unset:
+        raise Failure("vendor %s: required private inputs still UNSET: %s" % (vendor_sha, ", ".join(unset)))
+    return len(stock)
+
+
+def parse_text(text, what):
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as error:
+        raise Failure("%s: %s" % (what, error))
+    if root.tag != "manifest":
+        raise Failure("%s: root element must be <manifest>" % what)
+    return root
 
 
 def parse(path):
     try:
-        root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError) as error:
+        with open(path, encoding="utf-8") as source:
+            text = source.read()
+    except (OSError, UnicodeDecodeError) as error:
         raise Failure("%s: %s" % (path, error))
-    if root.tag != "manifest":
-        raise Failure("%s: root element must be <manifest>" % path)
-    return root
+    return parse_text(text, path)
 
 
 def project_fields(element):
@@ -137,18 +212,22 @@ def render(header, remotes, removes, projects):
 def cmd_generate(args):
     commit_exists(args.device_repo, args.device_commit, "device")
     commit_exists(args.vendor_repo, args.vendor_commit, "vendor")
-    kind, unit, mesa = device_record(args.device_repo, args.device_commit)
-    show(args.vendor_repo, args.vendor_commit, "verify-files.py")
-    show(args.vendor_repo, args.vendor_commit, "units/%s/private-inputs.json" % unit)
+    record = device_record(args.device_repo, args.device_commit)
+    kind, unit, mesa = record["kind"], record["unit"], record["mesa"]
+    stock_count = check_vendor(args.device_repo, args.device_commit, args.vendor_repo, args.vendor_commit, record)
 
-    sources = [args.developer] + list(args.experiment)
-    names = [os.path.basename(path) for path in args.experiment]
+    developer = commit_path(args.developer, "--developer")
+    experiments = [commit_path(path, "--experiment", EXPERIMENT_DIR) for path in args.experiment]
+    if len(set(experiments)) != len(experiments):
+        raise Failure("--experiment lists the same file twice")
+    sources = [(path, show(args.device_repo, args.device_commit, path)) for path in [developer] + experiments]
+    names = [os.path.basename(path) for path in experiments]
     if (PB1_EXPERIMENT in names) != (mesa == "panfrost"):
         raise Failure("device %s sets FYT_PB1_MESA := %s; %s must be merged exactly when it is panfrost"
                       % (args.device_commit, mesa, PB1_EXPERIMENT))
     remotes, removes, projects, paths = [], [], [], set()
-    for source in sources:
-        root = parse(source)
+    for source, text in sources:
+        root = parse_text(text, "device %s:%s" % (args.device_commit, source))
         for child in root:
             if child.tag == "remote":
                 entry = (child.get("name"), child.get("fetch"))
@@ -174,8 +253,9 @@ def cmd_generate(args):
         "",
         "LineageOS/android manifest commit: %s (Git LFS enabled; manifests/README.md)" % LINEAGE_MANIFEST_COMMIT,
         "Device commit: %s (FYT_BUILD_KIND %s, unit %s)" % (args.device_commit, kind, unit),
-        "Vendor commit: %s" % args.vendor_commit,
-        "Merged: %s" % ", ".join(["local_manifest.xml"] + sorted(names)),
+        "Vendor commit: %s (%d stock file(s) pinned, Bluetooth path %s)"
+        % (args.vendor_commit, stock_count, "A" if record["path_a"] else "B"),
+        "Merged (from the device commit): %s" % ", ".join([developer] + sorted(experiments)),
         "Every project below is pinned to a full commit. Lineage's own projects still follow the",
         "manifest commit's branches until the AV-PIN1 repo manifest -r snapshot is recorded;",
         "check it with release-manifest.py check-snapshot.",
@@ -246,12 +326,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
     sub = parser.add_subparsers(dest="command", required=True)
     gen = sub.add_parser("generate", allow_abbrev=False)
-    gen.add_argument("--developer", required=True)
+    gen.add_argument("--developer", default=DEVELOPER_MANIFEST,
+                     help="developer manifest path inside the device commit (default %s)" % DEVELOPER_MANIFEST)
     gen.add_argument("--device-repo", required=True)
     gen.add_argument("--device-commit", required=True)
     gen.add_argument("--vendor-repo", required=True)
     gen.add_argument("--vendor-commit", required=True)
-    gen.add_argument("--experiment", action="append", default=[])
+    gen.add_argument("--experiment", action="append", default=[],
+                     help="experiment manifest path inside the device commit, under %s" % EXPERIMENT_DIR)
     gen.add_argument("-o", "--output", required=True)
     check = sub.add_parser("check", allow_abbrev=False)
     check.add_argument("file")

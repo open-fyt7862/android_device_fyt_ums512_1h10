@@ -192,6 +192,57 @@ class ApplyTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertTrue(re.search(r"series\.lock", result.stderr), result.stderr)
 
+    def git_state(self):
+        """Bytes of the index and the set of loose and packed objects: what a read-only check keeps."""
+        git_dir = os.path.join(self.repo, ".git")
+        with open(os.path.join(git_dir, "index"), "rb") as source:
+            index = source.read()
+        objects = sorted(os.path.relpath(os.path.join(root, name), git_dir)
+                         for root, _, names in os.walk(os.path.join(git_dir, "objects")) for name in names)
+        return index, objects
+
+    def test_verify_and_record_write_neither_index_nor_objects(self):
+        # Before: `git write-tree` on the real index stored tree objects and could refresh the index.
+        before = self.git_state()
+        self.assertFailsWith(self.tool("verify"), "unpatched")
+        self.assertEqual(self.tool("record").returncode, 0)
+        self.assertEqual(self.git_state(), before)
+        self.assertEqual(self.tool("apply").returncode, 0)
+        applied = self.git_state()
+        self.assertEqual(self.tool("verify").returncode, 0)
+        self.assertEqual(self.tool("apply").returncode, 0)
+        self.assertEqual(self.git_state(), applied)
+        # An index whose tree is in no object yet: the check must not store it.
+        s.write(os.path.join(self.repo, "staged.txt"), "staged\n")
+        s.git(self.repo, "add", "staged.txt")
+        staged = self.git_state()
+        self.assertFailsWith(self.tool("verify"), "drifted")
+        self.assertFailsWith(self.tool("apply"), "neither input")
+        self.assertEqual(self.git_state(), staged)
+
+    def test_skip_worktree_and_assume_unchanged_hide_nothing(self):
+        # Before: a hidden edit kept `git diff` quiet and the project counted as patched.
+        self.assertEqual(self.tool("apply").returncode, 0)
+        for flag in ("--skip-worktree", "--assume-unchanged"):
+            with self.subTest(flag=flag):
+                s.git(self.repo, "update-index", flag, "b.txt")
+                s.write(os.path.join(self.repo, "b.txt"), "hidden edit\n")
+                self.assertFailsWith(self.tool("verify"), "skip-worktree or assume-unchanged entries: b.txt")
+                s.git(self.repo, "update-index", flag.replace("--", "--no-"), "b.txt")
+                s.git(self.repo, "checkout", "-q", "--", "b.txt")
+        self.assertEqual(self.tool("verify").returncode, 0)
+
+    def test_inherited_git_environment_is_ignored(self):
+        # Before: GIT_INDEX_FILE from the caller pointed every check at another index.
+        other = os.path.join(self.tmp, "other-index")
+        env = dict(os.environ, GIT_INDEX_FILE=other, PYTHONDONTWRITEBYTECODE="1")
+        import subprocess
+        result = subprocess.run([sys.executable, TOOL, "verify", "--top", self.top, "--lock", self.lock,
+                                 "--patches-dir", self.patches], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("external/foo: unpatched", result.stderr)
+        self.assertFalse(os.path.exists(other))
+
     def test_apply_needs_a_repo_checkout(self):
         shutil.rmtree(os.path.join(self.top, ".repo"))
         self.assertFailsWith(self.tool("apply"), "not a repo checkout")

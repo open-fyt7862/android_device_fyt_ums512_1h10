@@ -10,6 +10,7 @@
 # visible in git. The switch list and the candidate/release records are in fyt-unit.mk.
 #
 
+$(if $(filter-out undefined file,$(origin FYT_OPTIONS_MK_INCLUDED)),$(error fyt: include guard FYT_OPTIONS_MK_INCLUDED has origin '$(origin FYT_OPTIONS_MK_INCLUDED)'; only fyt-options.mk may set it))
 ifndef FYT_OPTIONS_MK_INCLUDED
 FYT_OPTIONS_MK_INCLUDED := true
 
@@ -30,14 +31,17 @@ FYT_TOOLS_DIR := $(FYT_DEVICE_PATH)/tools
 # fork commit; the fork provides android/librehu.mk.
 FYT_LIBREHU_DIR := external/LibreHU-service
 
-# Kernel artefacts, written only by tools/stage-kernel.py from explicit kernel build outputs
-# (LineageOS "<device>-kernel" convention; never synced by repo):
-#   Image.reloc                 mkshim.py output (boot-image.md §3)
+# Kernel artefacts, written only by tools/stage-kernel.py from one passing `fyt` kernel build
+# (its build-result.txt; source contract in the tool's docstring). LineageOS "<device>-kernel"
+# convention; never synced by repo:
+#   Image.reloc                 variant R shim around that build's Image, checked against it with
+#                               mkshim --check semantics (boot-image.md §3)
 #   dtb/$(FYT_UNIT_DTB)          the selected unit's only product DTB
 #   modules/*.ko                every vendor module (android-vendor.md §3), flat
 #   modules/{m0,m1,m2}.list     this tree's tools/gen-modules-rc.py output
 #   modules/fyt.modules.rc      this tree's tools/gen-modules-rc.py output
-#   fyt-kernel-stage.sha256     SHA256 manifest of all of the above plus the device tools used
+#   fyt-kernel-stage.sha256     SHA256 manifest of all of the above, the device tools used, and the
+#                               build-result.txt, build-provenance.txt, Image and modules.dep hashes
 # BoardConfig.mk verifies the manifest at configuration time; fyt-bootimg.mk again before packing.
 FYT_KERNEL_STAGE := device/fyt/ums512_1h10-kernel
 FYT_KERNEL_STAGE_MANIFEST := $(FYT_KERNEL_STAGE)/fyt-kernel-stage.sha256
@@ -165,21 +169,33 @@ FYT_LIBREHU_PRODUCT_MK := $(FYT_LIBREHU_DIR)/android/librehu.mk
 # Private stock inputs (vendor/fyt/ums512_1h10, android-vendor.md §4). The Marlin3 Bluetooth files
 # are needed only on Bluetooth path A. The vendor verifier is called with exactly
 #   verify-files.py --unit <unit> [--bluetooth-path-a] --stock-build <value>
-# by BoardConfig.mk (configuration time) and Android.mk (before the files are installed).
+# (the form its verifier-contract.json records) by BoardConfig.mk (configuration time) and Android.mk
+# (before the files are installed).
 # -----------------------------------------------------------------------------
-FYT_STOCK_FILES := \
-    etc/wifi_board_config.ini \
-    etc/wifi_board_config_aa.ini
-ifneq ($(BOARD_BT_PATH_B),true)
-FYT_STOCK_FILES += \
-    etc/bluetooth/bt_configure_pskey.ini \
-    etc/bluetooth/bt_configure_pskey_aa.ini \
-    etc/bluetooth/bt_configure_rf.ini \
-    etc/bluetooth/bt_configure_rf_aa.ini
-endif
-FYT_VENDOR_VERIFY := vendor/fyt/ums512_1h10/verify-files.py
+# The file lists are in fyt-stock-files.mk. tools/check-stock-files.py (BoardConfig.mk and Android.mk)
+# refuses an installed file that the vendor manifest does not list as required on this path.
+$(call fyt-require-file,$(FYT_DEVICE_PATH)/fyt-stock-files.mk,stock file lists)
+include $(FYT_DEVICE_PATH)/fyt-stock-files.mk
+FYT_STOCK_FILES := $(FYT_STOCK_FILES_ALWAYS) $(if $(filter true,$(BOARD_BT_PATH_B)),,$(FYT_STOCK_FILES_BLUETOOTH_PATH_A))
+FYT_VENDOR_DIR := vendor/fyt/ums512_1h10
+FYT_VENDOR_VERIFY := $(FYT_VENDOR_DIR)/verify-files.py
+FYT_VENDOR_CONTRACT := $(FYT_VENDOR_DIR)/verifier-contract.json
 FYT_VENDOR_VERIFY_ARGS := --unit $(FYT_UNIT) $(if $(filter true,$(BOARD_BT_PATH_B)),,--bluetooth-path-a) \
     --stock-build $(FYT_UNIT_STOCK_BUILD)
 FYT_VENDOR_VERIFY_CMD := python3 $(FYT_VENDOR_VERIFY) $(FYT_VENDOR_VERIFY_ARGS)
+FYT_CHECK_STOCK_FILES := $(FYT_TOOLS_DIR)/check-stock-files.py
+FYT_CHECK_STOCK_FILES_CMD := python3 $(FYT_CHECK_STOCK_FILES) --contract $(FYT_VENDOR_CONTRACT) \
+    --manifest $(FYT_UNIT_VENDOR_DIR)/private-inputs.json --unit $(FYT_UNIT) \
+    --stock-build $(FYT_UNIT_STOCK_BUILD) $(if $(filter true,$(BOARD_BT_PATH_B)),,--bluetooth-path-a) \
+    -- $(FYT_STOCK_FILES)
+
+# Every location and command above decides what is verified. A command-line or `override` value would
+# replace it (a plain := does not win over the command line), so each must come from these files.
+FYT_FILE_ORIGIN_VARS := FYT_DEVICE_PATH FYT_TOOLS_DIR FYT_KERNEL_STAGE FYT_KERNEL_STAGE_MANIFEST \
+    FYT_STAGE_KERNEL FYT_KERNEL_STAGE_VERIFY_CMD FYT_PATCH_TOOL FYT_PATCH_VERIFY_CMD \
+    FYT_STOCK_FILES_ALWAYS FYT_STOCK_FILES_BLUETOOTH_PATH_A FYT_STOCK_FILES FYT_VENDOR_DIR \
+    FYT_VENDOR_VERIFY FYT_VENDOR_CONTRACT FYT_VENDOR_VERIFY_ARGS FYT_VENDOR_VERIFY_CMD \
+    FYT_CHECK_STOCK_FILES FYT_CHECK_STOCK_FILES_CMD FYT_UNIT_VENDOR_DIR FYT_STOCK_FILES_DIR
+$(foreach v,$(FYT_FILE_ORIGIN_VARS),$(call fyt-require-origin,$(v),file,set only by the device makefiles))
 
 endif # FYT_OPTIONS_MK_INCLUDED

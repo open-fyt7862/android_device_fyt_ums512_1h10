@@ -6,10 +6,10 @@
 #
 
 # -----------------------------------------------------------------------------
-# Gate switches. The only place they are set; fyt-options.mk refuses env/command-line values and
-# fails on invalid combinations, fyt-unit.mk refuses changes from fyt-config.local.mk and, on a
-# candidate/release commit, any value that differs from fyt-build.mk's record. Switch a gate on only
-# after it has passed on the pinned tree.
+# Gate switches. The only place they are set: fyt-options.mk refuses env/command-line values and
+# invalid combinations; fyt-config.local.mk can name only the unit (fyt-unit.mk parses it, never
+# includes it); a candidate/release commit refuses any value that differs from fyt-build.mk's record.
+# Switch a gate on only after it has passed on the pinned tree.
 # -----------------------------------------------------------------------------
 # FM-WL1 (read by sepolicy/fyt-variant.mk): `default` installs the bench-only fytmcud; `fmwl1`
 # installs fytmcud_fmwl1 (restart wake-lock bridge) plus sepolicy/fm-wl1/. Exactly one is installed.

@@ -45,9 +45,10 @@ PRODUCT_COPY_FILES += \
 
 # -----------------------------------------------------------------------------
 # Stock files, byte-identical (android-vendor.md §4; hashes in the vendor unit's
-# private-inputs.json, checked by verify-files.py from BoardConfig.mk and Android.mk). FYT_STOCK_FILES
-# (fyt-options.mk) holds the Bluetooth files only on path A. Nothing else from the stock vendor
-# image. Partition firmware (wcnmodem, gnssmodem, l_agdsp) is read in place.
+# private-inputs.json). BoardConfig.mk and Android.mk run check-stock-files.py (each file below is a
+# record verify-files.py hashes on this path) and verify-files.py. FYT_STOCK_FILES (fyt-options.mk,
+# lists in fyt-stock-files.mk) holds the Bluetooth files only on path A. Nothing else from the stock
+# vendor image. Partition firmware (wcnmodem, gnssmodem, l_agdsp) is read in place.
 # -----------------------------------------------------------------------------
 $(call fyt-require-file,$(FYT_VENDOR_VERIFY),vendor private-input verifier)
 $(call fyt-require-file,$(FYT_UNIT_VENDOR_DIR)/private-inputs.json,vendor private-input manifest of $(FYT_UNIT))

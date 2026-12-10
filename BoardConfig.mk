@@ -200,10 +200,15 @@ ifeq ($(FYT_HAVE_SHELL),ok)
 $(call fyt-run-check,Android patch verification ($(FYT_PATCH_VERIFY_CMD)),$(FYT_PATCH_VERIFY_CMD))
 endif
 
-# Private stock inputs: present, pinned and byte-identical for this unit, stock build and
-# Bluetooth path. Android.mk repeats the check before the files are installed.
+# Private stock inputs: every installed stock file (FYT_STOCK_FILES) is a record the vendor verifier
+# hashes on this Bluetooth path (verifier-contract.json, private-inputs.json), and every required input
+# is present, pinned and byte-identical for this unit and stock build. Android.mk repeats both checks
+# before the files are installed.
 $(call fyt-require-file,$(FYT_VENDOR_VERIFY),vendor private-input verifier)
+$(call fyt-require-file,$(FYT_VENDOR_CONTRACT),vendor verifier contract)
+$(call fyt-require-file,$(FYT_CHECK_STOCK_FILES),stock file coverage check)
 ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-run-check,stock file coverage ($(FYT_CHECK_STOCK_FILES_CMD)),$(FYT_CHECK_STOCK_FILES_CMD))
 $(call fyt-run-check,private-input verification ($(FYT_VENDOR_VERIFY_CMD)),$(FYT_VENDOR_VERIFY_CMD))
 endif
 

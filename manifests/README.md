@@ -23,7 +23,8 @@ device/fyt/ums512_1h10/patches/apply.sh "$PWD"
 ```
 
 The developer build kind is explicit: `fyt-build.mk` says `FYT_BUILD_KIND := developer`, the unit may come
-from the git-ignored `fyt-config.local.mk`, the environment or the default in `fyt-config.mk`, and the device
+from the command line, the git-ignored `fyt-config.local.mk` (parsed by `tools/fyt-local-config.py`: exactly one
+`FYT_UNIT := <unit>` line, never included), the environment or the default in `fyt-config.mk`, and the device
 and vendor projects move with their branches. Such a tree is never a release.
 
 ## PB-1 Mesa experiment
@@ -51,15 +52,20 @@ and vendor projects move with their branches. Such a tree is never a release.
 
    ```bash
    device/fyt/ums512_1h10/tools/release-manifest.py generate \
-     --developer device/fyt/ums512_1h10/manifests/local_manifest.xml \
      --device-repo device/fyt/ums512_1h10 --device-commit <40-hex> \
      --vendor-repo vendor/fyt/ums512_1h10 --vendor-commit <40-hex> \
-     [--experiment device/fyt/ums512_1h10/manifests/experiments/pb1-mesa-panfrost.xml] \
+     [--experiment manifests/experiments/pb1-mesa-panfrost.xml] \
      -o fyt-release.xml
    ```
 
-   It refuses a `developer` device commit, a missing commit, a vendor commit without the unit's
-   `private-inputs.json`, and a Mesa experiment that disagrees with the commit's `FYT_PB1_MESA`.
+   Every input is read with `git show` from the two commits, never from a working tree: the developer
+   manifest (`--developer`, default `manifests/local_manifest.xml`) and each `--experiment` are paths in
+   the device commit; `verify-files.py`, `verifier-contract.json` and the unit's `private-inputs.json` come
+   from the vendor commit. It refuses a `developer` device commit, a missing commit, a vendor contract
+   other than the interface the device calls, a vendor manifest whose unit or `stockBuild` differs from
+   the device unit, an installed stock file (`fyt-stock-files.mk`, on the recorded Bluetooth path) that is
+   not a vendor record required on that path, any required record still `UNSET`, and a Mesa experiment
+   that disagrees with the commit's `FYT_PB1_MESA`.
 3. In a clean directory, initialise from the same LineageOS commit with `--git-lfs`, install
    `fyt-release.xml` as the only file in `.repo/local_manifests/`, `repo sync -c`, run `patches/apply.sh`.
 4. Record the AV-PIN1 snapshot with `repo manifest -r -o snapshot.xml` and check it with

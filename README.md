@@ -16,7 +16,8 @@ repositories (`fytmcud`, reversecam, AGDSP/audio, Bluetooth, radio and kernel dr
 
 Shared code lives at the repository root. Values that can differ between head units live in `units/<unit>/` and
 are selected with `FYT_UNIT`. On this developer branch (`fyt-build.mk`: `FYT_BUILD_KIND := developer`) the unit
-comes from the git-ignored `fyt-config.local.mk`, the environment, or the default in `fyt-config.mk`. Candidate and
+comes from the command line, the git-ignored `fyt-config.local.mk` (one `FYT_UNIT := <unit>` line and nothing else;
+it is parsed, never included), the environment, or the default in `fyt-config.mk`. Candidate and
 release commits fix the unit and every gate value in `fyt-build.mk`; the build then refuses any other source.
 
 The first unit is `joying-jy-tq160n4g-1`. Add another unit by creating its matching device and vendor unit folders,
@@ -51,18 +52,24 @@ curl -fL https://raw.githubusercontent.com/open-fyt7862/android_device_fyt_ums51
 repo sync -c -j8
 # From the Android source root:
 device/fyt/ums512_1h10/patches/apply.sh "$PWD"
-# Stage explicit kernel build outputs (from the separately pinned kernel build):
+# Stage the outputs of one passing `fyt` kernel build (DIST = its dist/fyt, OUT = its out/fyt; source
+# contract in tools/stage-kernel.py):
 device/fyt/ums512_1h10/tools/stage-kernel.py stage --unit joying-jy-tq160n4g-1 \
-  --image-reloc <Image.reloc> --image <Image> --dtb <ums512-fyt6315.dtb> --modules-dir <modules dir> \
-  --out device/fyt/ums512_1h10-kernel
+  --build-result DIST/build-result.txt --build-provenance DIST/build-provenance.txt \
+  --image DIST/Image --image-reloc <mkshim.py output for DIST/Image> --dtb DIST/ums512-fyt6315.dtb \
+  --modules-dir OUT/staging/lib/modules/<kernel release> --out device/fyt/ums512_1h10-kernel
 # Host tests, from device/fyt/ums512_1h10:
 python3 -m unittest discover -s tests -v
 ```
 
+`tests/test_make_gates.py` also runs the real vendor verifier when it finds the vendor repository: `FYT_VENDOR_REPO`,
+else `../vendor` (the parent project's `kernel-5.15/android/repos/` layout), else a sibling checkout.
+
 `-b` names the exact LineageOS manifest commit; `--git-lfs` is required by LineageOS. Then put the unit's
 private stock files under `vendor/fyt/ums512_1h10/units/<unit>/proprietary/` (vendor README). `BoardConfig.mk`
-verifies the patch result trees, the kernel stage manifest and the private-input hashes at every
-configuration and fails if any of them is missing or different.
+verifies the patch result trees (read-only), the kernel stage manifest, that every installed stock file is hashed
+by the vendor verifier (`tools/check-stock-files.py`) and the private-input hashes at every configuration, and
+fails if any of them is missing or different.
 
 Releases use exact device and vendor commits, written by `tools/release-manifest.py`, and the AV-PIN1
 `repo manifest -r` snapshot: see [`manifests/README.md`](manifests/README.md).

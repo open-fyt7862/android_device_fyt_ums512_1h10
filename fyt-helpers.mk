@@ -8,12 +8,20 @@
 # model $(call), $(origin) or $(shell); checks that need them are written with these helpers or
 # inside `ifeq ($(FYT_HAVE_SHELL),ok)`, and tests/test_make_gates.py runs them under GNU make.
 #
+# Include guards (FYT_HELPERS_MK_INCLUDED, FYT_UNIT_LOADED, FYT_OPTIONS_MK_INCLUDED) are tested only
+# after their origin is checked: `undefined` (first include) or `file` (set by the guarded file
+# itself). A guard from the environment, the command line or an `override` would otherwise skip the
+# whole file and every check in it. The check is written without helpers because it runs before they
+# exist; host evaluators that do not model $(origin) expand it to nothing.
+#
 
+$(if $(filter-out undefined file,$(origin FYT_HELPERS_MK_INCLUDED)),$(error fyt: include guard FYT_HELPERS_MK_INCLUDED has origin '$(origin FYT_HELPERS_MK_INCLUDED)'; only fyt-helpers.mk may set it))
 ifndef FYT_HELPERS_MK_INCLUDED
 FYT_HELPERS_MK_INCLUDED := true
 
-# `ok` under Kati and GNU make; empty in host evaluators without $(shell).
-FYT_HAVE_SHELL := $(shell echo ok)
+# `ok` under Kati and GNU make; empty in host evaluators without $(shell). `override` so that a
+# command-line or environment FYT_HAVE_SHELL cannot switch off the $(shell) checks.
+override FYT_HAVE_SHELL := $(shell echo ok)
 
 # $(call fyt-require-bool,VAR): VAR set in a makefile (not env/command line) to true or false.
 fyt-require-bool = $(if $(1),$(strip \

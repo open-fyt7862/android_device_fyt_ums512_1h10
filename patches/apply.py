@@ -9,8 +9,12 @@ Every patched project is described in patches/series.lock (JSON, schemaVersion 1
   resultTree    the tree after the whole series (git write-tree of the patched index)
   patches       the series in application order, each {"file", "sha256"} (the diff hashes)
 
-A project is in exactly one of three states, decided from its index tree (git write-tree), its
-working tree and HEAD:
+A project is in exactly one of three states, decided from its index tree, its working tree and HEAD.
+The index tree is computed read-only: the entries of `git ls-files --stage` are loaded into a
+temporary index whose objects go to a temporary object directory (the project's objects are an
+alternate), and `git write-tree` runs there. The project's index, object database and working tree
+are never written by verify, record or the state check of apply. An index entry marked skip-worktree
+or assume-unchanged hides working-tree changes from `git diff`, so it is drift.
 
   unpatched  HEAD == inputCommit, index tree == inputTree, working tree == index, nothing untracked
   patched    index tree == resultTree, working tree == index, nothing untracked, and HEAD is either
@@ -24,7 +28,7 @@ Subcommands:
                      a project is touched, or restores that project to HEAD. Running it twice is a no-op.
   verify --top TOP   exit 0 only when every project is patched. BoardConfig.mk runs this.
   record --top TOP   write series.lock from the projects at their current HEAD (which must be clean
-                     and unpatched). The working trees and real indexes are not modified.
+                     and unpatched). The projects are not modified.
 
 Options: --lock FILE (default patches/series.lock next to this script), --patches-dir DIR (default
 this directory). Exit status: 0 success, 1 state or rule failure, 2 usage error.
@@ -60,12 +64,16 @@ class Failure(Exception):
     pass
 
 
-def git(repo, *args, env=None, check=True):
+def git(repo, *args, env=None, check=True, stdin=None):
     full_env = dict(os.environ, **GIT_ENV)
+    for name in ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIR",
+                 "GIT_WORK_TREE", "GIT_COMMON_DIR"):
+        full_env.pop(name, None)
     if env:
         full_env.update(env)
-    result = subprocess.run(["git", "-C", repo, "-c", "core.autocrlf=false", *args],
-                            capture_output=True, text=True, env=full_env)
+    # No fsmonitor: a stale monitor answer would hide working-tree changes from `git diff`.
+    result = subprocess.run(["git", "-C", repo, "-c", "core.autocrlf=false", "-c", "core.fsmonitor=false", *args],
+                            capture_output=True, text=True, env=full_env, input=stdin)
     if check and result.returncode:
         raise Failure("%s: git %s: %s" % (repo, " ".join(args), (result.stderr or result.stdout).strip()))
     return result
@@ -185,22 +193,52 @@ def project_repo(top, path):
     return repo
 
 
+def object_dir(repo):
+    objects = git(repo, "rev-parse", "--git-path", "objects").stdout.strip()
+    return os.path.normpath(os.path.join(repo, objects))
+
+
+def index_tree(repo):
+    """The tree of the project's index, computed without writing the index or the object database."""
+    entries = git(repo, "ls-files", "--stage", "-z").stdout
+    objects = object_dir(repo)
+    with tempfile.TemporaryDirectory(prefix="fyt-patch-ro-") as tmp:
+        os.makedirs(os.path.join(tmp, "objects"))
+        env = {"GIT_INDEX_FILE": os.path.join(tmp, "index"),
+               "GIT_OBJECT_DIRECTORY": os.path.join(tmp, "objects"),
+               "GIT_ALTERNATE_OBJECT_DIRECTORIES": objects}
+        git(repo, "update-index", "-z", "--index-info", env=env, stdin=entries)
+        return git(repo, "write-tree", env=env).stdout.strip()
+
+
+def hidden_entries(repo):
+    """Index entries whose working-tree state git diff does not look at (skip-worktree, assume-unchanged)."""
+    hidden = []
+    for entry in git(repo, "ls-files", "-v", "-z").stdout.split("\0"):
+        if entry and (entry[0] == "S" or entry[0].islower()):
+            hidden.append(entry[2:])
+    return hidden
+
+
 def state_of(repo, project):
     """Return (state, detail) for one project without modifying it."""
     head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").stdout.strip()
     if git(repo, "ls-files", "--unmerged").stdout.strip():
         return "drifted", "unmerged index entries"
-    index_tree = git(repo, "write-tree").stdout.strip()
+    hidden = hidden_entries(repo)
+    if hidden:
+        return "drifted", "skip-worktree or assume-unchanged entries: %s" % " ".join(hidden[:5])
+    index_tree_id = index_tree(repo)
     if git(repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode:
         return "drifted", "working tree differs from the index"
     untracked = git(repo, "ls-files", "--others", "--exclude-standard").stdout.split()
     if untracked:
         return "drifted", "untracked files: %s" % " ".join(untracked[:5])
-    if index_tree == project["inputTree"]:
+    if index_tree_id == project["inputTree"]:
         if head != project["inputCommit"]:
             return "drifted", "HEAD %s is not the input commit %s" % (head, project["inputCommit"])
         return "unpatched", head
-    if index_tree == project["resultTree"]:
+    if index_tree_id == project["resultTree"]:
         if head == project["inputCommit"]:
             return "patched", "staged on %s" % head
         parent = git(repo, "rev-parse", "--verify", "HEAD^1^{commit}", check=False).stdout.strip()
@@ -209,7 +247,7 @@ def state_of(repo, project):
             return "patched", "committed as %s" % head
         return "drifted", "result tree present but HEAD %s is neither the input nor its patch commit" % head
     return "drifted", "index tree %s is neither input %s nor result %s" % (
-        index_tree, project["inputTree"], project["resultTree"])
+        index_tree_id, project["inputTree"], project["resultTree"])
 
 
 def apply_project(repo, project, patches_dir):
@@ -275,12 +313,15 @@ def cmd_record(args):
         repo = project_repo(args.top, path)
         head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").stdout.strip()
         head_tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
-        if git(repo, "write-tree").stdout.strip() != head_tree or git(
-                repo, "diff", "--quiet", check=False).returncode or git(
+        if index_tree(repo) != head_tree or hidden_entries(repo) or git(
+                repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode or git(
                 repo, "ls-files", "--others", "--exclude-standard").stdout.strip():
             raise Failure("%s: record needs a clean, unpatched checkout at its input commit" % path)
         with tempfile.TemporaryDirectory(prefix="fyt-patch-index-") as tmp:
-            env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
+            os.makedirs(os.path.join(tmp, "objects"))
+            env = {"GIT_INDEX_FILE": os.path.join(tmp, "index"),
+                   "GIT_OBJECT_DIRECTORY": os.path.join(tmp, "objects"),
+                   "GIT_ALTERNATE_OBJECT_DIRECTORIES": object_dir(repo)}
             git(repo, "read-tree", head, env=env)
             for name in names:
                 git(repo, "apply", "--cached", "--whitespace=nowarn",

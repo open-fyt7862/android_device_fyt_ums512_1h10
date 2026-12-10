@@ -51,7 +51,8 @@ class DeviceTreeTest(unittest.TestCase):
             "tools/check-android-device.py", "tools/check-rc.py", "tools/check-sepolicy.py", "tools/check-vintf.sh",
             "tools/stage-kernel.py", "tools/release-manifest.py", "patches/apply.py", "patches/series.lock",
             "fyt-build.mk", "fyt-helpers.mk", "Android.mk", "manifests/README.md",
-            "manifests/experiments/pb1-mesa-panfrost.xml",
+            "manifests/experiments/pb1-mesa-panfrost.xml", "fyt-stock-files.mk", "tools/check-stock-files.py",
+            "tools/fyt-local-config.py",
         )
         for relative in required:
             self.assertTrue(os.path.isfile(os.path.join(ROOT, relative)), relative)
@@ -163,7 +164,12 @@ class DeviceTreeTest(unittest.TestCase):
 
     def test_private_inputs_use_the_exact_vendor_interface(self):
         options = read("fyt-options.mk")
-        self.assertIn("FYT_VENDOR_VERIFY := vendor/fyt/ums512_1h10/verify-files.py", options)
+        self.assertIn("FYT_VENDOR_DIR := vendor/fyt/ums512_1h10", options)
+        self.assertIn("FYT_VENDOR_VERIFY := $(FYT_VENDOR_DIR)/verify-files.py", options)
+        self.assertIn("FYT_VENDOR_CONTRACT := $(FYT_VENDOR_DIR)/verifier-contract.json", options)
+        self.assertIn("$(call fyt-run-check,stock file coverage ($(FYT_CHECK_STOCK_FILES_CMD)),"
+                      "$(FYT_CHECK_STOCK_FILES_CMD))", read("BoardConfig.mk"))
+        self.assertIn("PRIVATE_COVERAGE := $(FYT_CHECK_STOCK_FILES_CMD)", read("Android.mk"))
         self.assertIn("FYT_VENDOR_VERIFY_ARGS := --unit $(FYT_UNIT) $(if $(filter true,$(BOARD_BT_PATH_B)),,"
                       "--bluetooth-path-a) \\\n    --stock-build $(FYT_UNIT_STOCK_BUILD)", options)
         self.assertIn("$(call fyt-run-check,private-input verification ($(FYT_VENDOR_VERIFY_CMD)),"
@@ -187,6 +193,9 @@ class DeviceTreeTest(unittest.TestCase):
         unit = read("fyt-unit.mk")
         self.assertIn("refuses the git-ignored", unit)
         self.assertIn("may set only FYT_UNIT", unit)
+        self.assertNotIn("include $(FYT_CONFIG_LOCAL_MK)", unit)
+        for name in ("fyt-helpers.mk", "fyt-unit.mk", "fyt-options.mk"):
+            self.assertIn("$(if $(filter-out undefined file,$(origin FYT_", read(name), name)
 
     def test_generated_hardware_values_stay_fail_closed(self):
         paths = [

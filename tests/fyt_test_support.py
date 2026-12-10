@@ -9,6 +9,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import hashlib  # noqa: E402
+import importlib.util  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
@@ -63,6 +64,10 @@ def write(path, text, mode=None):
     return path
 
 
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def sha256(path):
     with open(path, "rb") as source:
         return hashlib.sha256(source.read()).hexdigest()
@@ -97,26 +102,72 @@ def make_ko(name, vermagic=VERMAGIC, depends=None):
 
 
 def make_image(release=RELEASE, vermagic=VERMAGIC):
+    """A minimal arm64 Image: ARM\\x64 magic, text_offset 0, non-zero image_size, banner, vermagic."""
     data = bytearray(256)
     data[0x38:0x3C] = b"ARM\x64"
     data += ("Linux version %s (fyt@build) #1 SMP PREEMPT\0" % release).encode()
     data += b"\0" + vermagic.encode() + b"\0"
+    struct.pack_into("<QQ", data, 0x08, 0, len(data) + 0x1000)
     return bytes(data)
 
 
-def make_kernel_inputs(base, vermagic=VERMAGIC):
-    """Write Image, Image.reloc, the unit DTB and a module directory; return their paths."""
-    image = write(os.path.join(base, "Image"), make_image())
-    reloc = write(os.path.join(base, "Image.reloc"), b"FYTRELOC" + make_image())
-    dtb = write(os.path.join(base, "dtb", DTB_NAME), b"\xd0\x0d\xfe\xed" + b"\0" * 60)
-    modules = os.path.join(base, "modules")
+def load_device_tool(name, device=ROOT):
+    spec = importlib.util.spec_from_file_location("fyt_test_" + name.replace("-", "_").replace(".", "_"),
+                                                  os.path.join(device, "tools", name))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def make_reloc(image):
+    """Image.reloc as mkshim.py writes it: this tree's check-bootimg.build_shim (the pinned shim)."""
+    return load_device_tool("check-bootimg.py").build_shim(image)
+
+
+# Modules whose sha256 the kernel build result records (k515-build-state.py REQUIRED_MODULES, fyt).
+RESULT_MODULES = ("fyt_ioctrl", "tp2850")
+
+
+def build_result(image, dtb, modules, release=RELEASE, extra=()):
+    """dist/fyt/build-result.txt of a passing fyt build (k515-build-state.py result)."""
+    lines = ["k515 build result 1", "target fyt", "kernel-head " + "1" * 40, "modules-head " + "2" * 40,
+             "build-status PASS exit 0", "file Image sha256 " + sha256(image),
+             "file %s sha256 %s" % (DTB_NAME, sha256(dtb)), "file vmlinux sha256 " + "3" * 64,
+             "kernel-release %s PASS" % release]
+    for name in RESULT_MODULES:
+        lines += ["module %s sha256 %s undefined 4" % (name, sha256(modules[name])),
+                  "module %s unresolved 0" % name]
+    lines += list(extra) + ["result PASS"]
+    return "\n".join(lines) + "\n"
+
+
+def make_kernel_inputs(base, vermagic=VERMAGIC, release=RELEASE):
+    """Write a fyt kernel build's dist (Image, DTB, build result and provenance), Image.reloc and the
+    staging module directory OUT/staging/lib/modules/<release>; return their paths."""
+    dist = os.path.join(base, "dist", "fyt")
+    image_bytes = make_image(release, vermagic)
+    image = write(os.path.join(dist, "Image"), image_bytes)
+    reloc = write(os.path.join(base, "img", "Image.reloc"), make_reloc(image_bytes))
+    dtb = write(os.path.join(dist, DTB_NAME), b"\xd0\x0d\xfe\xed" + b"\0" * 60)
+    modules = os.path.join(base, "out", "fyt", "staging", "lib", "modules", release)
     write(os.path.join(modules, "modules.dep"), SYNTHETIC_DEP)
+    paths = {}
     for line in SYNTHETIC_DEP.splitlines():
         rel = line.split(":", 1)[0]
         deps = [os.path.basename(d)[:-3].replace("-", "_") for d in line.split(":", 1)[1].split()]
         name = os.path.basename(rel)[:-3]
-        write(os.path.join(modules, rel), make_ko(name, vermagic, deps or None))
-    return {"image": image, "reloc": reloc, "dtb": dtb, "modules": modules}
+        paths[name] = write(os.path.join(modules, rel), make_ko(name, vermagic, deps or None))
+    result = write(os.path.join(dist, "build-result.txt"), build_result(image, dtb, paths, release))
+    provenance = write(os.path.join(dist, "build-provenance.txt"),
+                       "target fyt\nstarted 2026-12-09T00:00:00Z\nhost k515\n")
+    return {"image": image, "reloc": reloc, "dtb": dtb, "modules": modules, "result": result,
+            "provenance": provenance, "dist": dist, "module_paths": paths}
+
+
+def stage_args(inputs, out, device, unit=UNIT):
+    return ["stage", "--unit", unit, "--build-result", inputs["result"], "--build-provenance", inputs["provenance"],
+            "--image", inputs["image"], "--image-reloc", inputs["reloc"], "--dtb", inputs["dtb"],
+            "--modules-dir", inputs["modules"], "--out", out, "--device", device]
 
 
 def copy_device(dest, order=SYNTHETIC_ORDER):
@@ -228,6 +279,21 @@ if bad:
 print("private inputs verified")
 '''
 
+# The vendor repository's verifier-contract.json (android_vendor_fyt_ums512_1h10, lineage-22.2).
+VENDOR_CONTRACT = {
+    "schemaVersion": 1,
+    "verifier": "verify-files.py",
+    "arguments": ["--unit", "<unit>", "[--bluetooth-path-a]", "--stock-build", "<value>"],
+    "manifest": "units/<unit>/private-inputs.json",
+    "manifestSchemaVersion": 1,
+    "privateRoot": "units/<unit>/proprietary",
+    "unset": "UNSET",
+    "requiredWhen": {
+        "always": {"bluetoothPathA": True, "bluetoothPathB": True},
+        "bluetooth-path-a": {"bluetoothPathA": True, "bluetoothPathB": False},
+    },
+}
+
 STOCK_FILES = {
     "vendor/etc/wifi_board_config.ini": "always",
     "vendor/etc/wifi_board_config_aa.ini": "always",
@@ -284,6 +350,7 @@ def build_android_tree(top):
     # Vendor repository with a recording verifier and pinned private inputs.
     vendor = os.path.join(top, "vendor", "fyt", "ums512_1h10")
     write(os.path.join(vendor, "verify-files.py"), VENDOR_VERIFY_STUB, 0o755)
+    write(os.path.join(vendor, "verifier-contract.json"), json.dumps(VENDOR_CONTRACT, indent=2) + "\n")
     files = {}
     for rel, when in STOCK_FILES.items():
         path = write(os.path.join(vendor, "units", UNIT, "proprietary", rel), "stock %s\n" % rel)
@@ -307,10 +374,8 @@ def build_android_tree(top):
             raise AssertionError("apply.py %s: %s%s" % (command, result.stdout, result.stderr))
     # Kernel stage from explicit synthetic artefacts.
     inputs = make_kernel_inputs(os.path.join(top, "kernel-out"))
-    result = run_tool(os.path.join(device, "tools", "stage-kernel.py"), "stage", "--unit", UNIT,
-                      "--image-reloc", inputs["reloc"], "--image", inputs["image"], "--dtb", inputs["dtb"],
-                      "--modules-dir", inputs["modules"], "--out", os.path.join(top, "device", "fyt", "ums512_1h10-kernel"),
-                      "--device", device)
+    result = run_tool(os.path.join(device, "tools", "stage-kernel.py"),
+                      *stage_args(inputs, os.path.join(top, "device", "fyt", "ums512_1h10-kernel"), device))
     if result.returncode:
         raise AssertionError("stage-kernel.py: %s%s" % (result.stdout, result.stderr))
     return device

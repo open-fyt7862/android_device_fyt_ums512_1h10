@@ -4,9 +4,10 @@
 # Build kind of this device commit. Tracked, set with `override`, and never read from
 # fyt-config.local.mk, the environment or the command line (fyt-unit.mk enforces it).
 #
-#   developer  branch tip. FYT_UNIT comes from, in order: the git-ignored fyt-config.local.mk, the
-#              environment, the default in fyt-config.mk. The local file may set nothing else; a gate
-#              switch changed there stops the build.
+#   developer  branch tip. FYT_UNIT comes from, in order: the command line, the git-ignored
+#              fyt-config.local.mk, the environment, the default in fyt-config.mk. The local file is
+#              parsed, never included (tools/fyt-local-config.py): exactly one `FYT_UNIT := <unit>`
+#              line, and any other content stops the build.
 #   candidate  a release-candidate commit. FYT_BUILD_UNIT names the unit and one
 #              FYT_BUILD_GATE_<switch> line per entry of FYT_RECORDED_OPTIONS (fyt-unit.mk) records the
 #              value lineage_ums512_1h10.mk must have. fyt-config.local.mk must not exist and FYT_UNIT
