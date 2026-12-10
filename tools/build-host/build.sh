@@ -5,6 +5,7 @@
 #   FYT_LUNCH     lunch target (default lineage_joying_jy_tq160n4g_1-userdebug)
 #   FYT_JOBS      parallel jobs for mka (default 8)
 #   FYT_BUILD_LOG log file, appended to (default ~/android/build.log)
+#   FYT_INSTALLCLEAN  1 (default): m installclean first, so files the product dropped don't stay in the image
 # Output goes only to the log. The build takes hours: run it where a closed session won't kill it
 # (tmux, screen, nohup).
 set -uo pipefail
@@ -21,6 +22,12 @@ source build/envsetup.sh
   # Lunch target: lineage_<unit>-userdebug (units/<unit>/ in the device repo).
   lunch "${FYT_LUNCH:-lineage_joying_jy_tq160n4g_1-userdebug}"
   P=out/target/product/ums512_1h10
+  # Installed files that the product no longer lists stay in out/ and end up in the image (2026-12-09: an
+  # old LibreHU APK after switching FYT_LAUNCHER, earlier DeviceTest and libfmjni). installclean removes
+  # them; compiled objects are kept, so it costs a few minutes. FYT_INSTALLCLEAN=0 skips it.
+  if [ "${FYT_INSTALLCLEAN:-1}" = "1" ]; then
+    m installclean && echo "== installclean done"
+  fi
   mkdir -p $P && touch $P/.fyt-build-start  # target-files must be newer than this to be used below
   mka bacon -j"$JOBS"  # lower FYT_JOBS on hosts with little RAM (about 2 GB per job)
   rc=$?

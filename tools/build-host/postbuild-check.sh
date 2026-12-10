@@ -203,6 +203,10 @@ else
 fi
 # LibreHU launcher: the pinned APK, its allowlist, and every privileged permission it requests allowlisted.
 LA="$P/system/priv-app/LibreHULauncher/LibreHULauncher.apk"
+want_launcher=$(sed -nE 's/^FYT_LAUNCHER[[:space:]]*:?=[[:space:]]*([a-z0-9]+).*/\1/p' "$DT/fyt-config.local.mk" 2>/dev/null | tail -1)
+if [ "${want_launcher:-trebuchet}" != "librehu" ] && [ -f "$LA" ]; then
+  fail "LibreHU launcher is in out/ but FYT_LAUNCHER is ${want_launcher:-trebuchet} (stale file: m installclean)"
+fi
 if [ -f "$LA" ]; then
   [ "$(sha256sum "$LA" | cut -d' ' -f1)" = 32658ba80819e6fb3057697bfae2aaaa945baed372f34968fe48e4af03bd995e ] \
     && pass "LibreHU launcher = pinned APK (byte-identical)" || fail "LibreHU launcher bytes differ from the pinned APK"
