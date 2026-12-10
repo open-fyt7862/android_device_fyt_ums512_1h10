@@ -52,7 +52,7 @@ class DeviceTreeTest(unittest.TestCase):
             "tools/stage-kernel.py", "tools/release-manifest.py", "patches/apply.py", "patches/series.lock",
             "fyt-build.mk", "fyt-helpers.mk", "Android.mk", "manifests/README.md",
             "manifests/experiments/pb1-mesa-panfrost.xml", "fyt-stock-files.mk", "tools/check-stock-files.py",
-            "tools/fyt-local-config.py",
+            "tools/fyt-local-config.py", "tools/check-inputs.py",
         )
         for relative in required:
             self.assertTrue(os.path.isfile(os.path.join(ROOT, relative)), relative)

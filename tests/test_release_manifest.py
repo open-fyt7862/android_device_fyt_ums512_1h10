@@ -33,6 +33,11 @@ def vendor_inputs(unset=()):
 SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
+def read_text(path):
+    with open(path, encoding="utf-8") as source:
+        return source.read()
+
+
 class ReleaseCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="fyt-release-")
@@ -216,11 +221,118 @@ class PinnedInputsTest(ReleaseCase):
         commit = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT, json.dumps(inputs))
         self.assertFailsWith(self.generate(vendor_commit=commit), "is not required on Bluetooth path A")
 
+    def test_release_logic_is_bound_to_the_device_commit(self):
+        # Before: any copy of the tool could write a release for any commit.
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(self.out, encoding="utf-8") as source:
+            text = source.read()
+        for name in ("release-manifest.py", "check-stock-files.py"):
+            self.assertIn("%s sha256 %s" % (name, s.sha256(os.path.join(s.ROOT, "tools", name))), text)
+        for name in ("release-manifest.py", "check-stock-files.py"):
+            with self.subTest(name=name):
+                with open(os.path.join(self.device, "tools", name), "a", encoding="utf-8") as tool:
+                    tool.write("# older logic\n")
+                s.git(self.device, "commit", "-q", "-am", "tool change " + name)
+                self.assertFailsWith(self.generate(device_commit=s.git(self.device, "rev-parse", "HEAD")),
+                                     "is not tools/%s of device commit" % name)
+                s.git(self.device, "reset", "-q", "--hard", self.candidate_commit)
+
+    def test_replace_refs_cannot_stand_in_for_a_pinned_commit(self):
+        # Before: `git replace <developer> <candidate>` made a developer commit read as a candidate.
+        s.git(self.device, "replace", self.developer_commit, self.candidate_commit)
+        self.assertFailsWith(self.generate(device_commit=self.developer_commit), "needs a candidate or release commit")
+        unset = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT,
+                                        vendor_inputs(unset=("vendor/etc/wifi_board_config.ini",)))
+        s.git(self.vendor, "replace", unset, self.vendor_commit)
+        self.assertFailsWith(self.generate(vendor_commit=unset), "still UNSET")
+
+    def test_caller_git_environment_is_ignored(self):
+        import subprocess
+        env = dict(os.environ, GIT_DIR=os.path.join(self.vendor, ".git"), PYTHONDONTWRITEBYTECODE="1",
+                   GIT_CONFIG_PARAMETERS="'core.attributesfile'='/nonexistent'")
+        result = subprocess.run([sys.executable, TOOL, "generate", "--device-repo", self.device, "--device-commit",
+                                 self.candidate_commit, "--vendor-repo", self.vendor, "--vendor-commit",
+                                 self.vendor_commit, "-o", self.out], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_vendor_stock_build_must_match_the_device_unit(self):
         inputs = json.loads(vendor_inputs())
         inputs["stockBuild"] = "35421"
         commit = self.vendor_commit_with("units/%s/private-inputs.json" % s.UNIT, json.dumps(inputs))
         self.assertFailsWith(self.generate(vendor_commit=commit), "FYT_UNIT_STOCK_BUILD")
+
+
+class CheckTreeTest(ReleaseCase):
+    """check-tree: candidate/release builds use clean checkouts of exactly the pinned commits."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.generate().returncode, 0)
+        self.top = os.path.join(self.tmp, "top")
+        s.write(os.path.join(self.top, ".repo", "local_manifests", "fyt-release.xml"), read_text(self.out))
+        self.tdev = os.path.join(self.top, "device", "fyt", "ums512_1h10")
+        self.tven = os.path.join(self.top, "vendor", "fyt", "ums512_1h10")
+        for src, dst, commit in ((self.device, self.tdev, self.candidate_commit),
+                                 (self.vendor, self.tven, self.vendor_commit)):
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            s.git(self.tmp, "clone", "-q", "--no-checkout", src, dst)
+            s.git(dst, "checkout", "-q", "--detach", commit)
+
+    def check(self, unit=s.UNIT):
+        return s.run_tool(TOOL, "check-tree", "--top", self.top, "--unit", unit)
+
+    def test_clean_pinned_checkouts_pass(self):
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.candidate_commit, result.stdout)
+        # The vendor project's private bytes are ignored files under units/<unit>/proprietary/.
+        s.write(os.path.join(self.tven, "units", s.UNIT, "proprietary", "vendor", "etc", "x.ini"), "x\n")
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_dirty_device_or_vendor_is_refused(self):
+        cases = (
+            (lambda: s.write(os.path.join(self.tdev, "fyt-options.mk"), "# edited\n"), "working tree differs"),
+            (lambda: (s.write(os.path.join(self.tdev, "fyt-options.mk"), "# edited\n"),
+                      s.git(self.tdev, "add", "fyt-options.mk")), "index differs from HEAD"),
+            (lambda: s.write(os.path.join(self.tdev, "fyt-config.local.mk"), "FYT_UNIT := x\n"),
+             "untracked or ignored files: fyt-config.local.mk"),
+            (lambda: s.write(os.path.join(self.tdev, "tools", "__pycache__", "a.pyc"), "x"),
+             "untracked or ignored files: tools/__pycache__/a.pyc"),
+            (lambda: s.write(os.path.join(self.tven, "verify-files.py"), "# other\n"), "working tree differs"),
+            (lambda: s.write(os.path.join(self.tven, "units", "other", "proprietary", "x"), "x"),
+             "untracked or ignored files: units/other/proprietary/x"),
+            (lambda: s.git(self.tdev, "update-index", "--assume-unchanged", "fyt-options.mk"), "assume-unchanged"),
+        )
+        for change, message in cases:
+            with self.subTest(message=message):
+                change()
+                self.assertFailsWith(self.check(), message)
+                for repo in (self.tdev, self.tven):
+                    s.git(repo, "update-index", "--no-assume-unchanged", "fyt-options.mk", check=False)
+                    s.git(repo, "reset", "-q", "--hard")
+                    s.git(repo, "clean", "-q", "-fdx", "-e", "units/%s/proprietary" % s.UNIT)
+                self.assertEqual(self.check().returncode, 0)
+
+    def test_heads_must_be_the_pinned_commits(self):
+        s.git(self.tdev, "checkout", "-q", "--detach", self.developer_commit)
+        self.assertFailsWith(self.check(), "device/fyt/ums512_1h10 is at %s" % self.developer_commit)
+        s.git(self.tdev, "checkout", "-q", "--detach", self.candidate_commit)
+        s.write(os.path.join(self.tven, "NOTES"), "x\n")
+        s.git(self.tven, "add", "NOTES")
+        s.git(self.tven, "commit", "-q", "-m", "moved")
+        self.assertFailsWith(self.check(), "vendor/fyt/ums512_1h10 is at")
+
+    def test_exactly_one_release_manifest_and_matching_unit(self):
+        self.assertFailsWith(self.check(unit="other-unit"), "the build selected other-unit")
+        self.assertFailsWith(self.check(unit="../x"), "is not a unit name")
+        local = os.path.join(self.top, ".repo", "local_manifests")
+        s.write(os.path.join(local, "extra.xml"), "<manifest/>\n")
+        self.assertFailsWith(self.check(), "exactly one release manifest")
+        shutil.rmtree(local)
+        self.assertFailsWith(self.check(), "local_manifests: missing")
+        s.write(os.path.join(local, "dev.xml"), read_text(DEVELOPER))
+        self.assertFailsWith(self.check(), "is not a full commit")
 
 
 if __name__ == "__main__":

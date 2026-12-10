@@ -9,7 +9,8 @@
 # -----------------------------------------------------------------------------
 # Kernel module groups (android-vendor.md §3; init-selinux.md §3.2). The .ko files themselves are
 # BOARD_VENDOR_KERNEL_MODULES (BoardConfig.mk). fyt-modload reads /vendor/lib/modules/<list>.
-# All of them are tools/stage-kernel.py outputs, covered by $(FYT_KERNEL_STAGE_MANIFEST).
+# All of them are tools/stage-kernel.py outputs, covered by $(FYT_KERNEL_STAGE_MANIFEST); Android.mk
+# verifies the stage again before any of them (or a staged .ko) is installed.
 # -----------------------------------------------------------------------------
 FYT_MODULE_LISTS := m0.list m1.list m2.list
 $(foreach f,$(FYT_MODULE_LISTS) fyt.modules.rc,\

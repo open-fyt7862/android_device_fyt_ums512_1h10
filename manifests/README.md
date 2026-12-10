@@ -33,13 +33,16 @@ and vendor projects move with their branches. Such a tree is never a release.
    `external/mesa3d` (`platform/external/mesa3d`, AOSP `android-15.0.0_r32`,
    `6104692788411f58d303aa86923a9ff6ecaded22`) stays in place, with the AOSP Soong modules it defines
    (`mesa_*` libraries and headers, gfxstream guest Vulkan, `vulkan.ranchu`). Run the first `m nothing` here.
+   This is the only route `aosp` allows: it builds no GLES driver, so `Android.mk` and `fyt-bootimg.mk`
+   fail `droid` (plain `m`), every `*image` goal, `dist`, OTA and target-files and every product image.
 2. Add `experiments/pb1-mesa-panfrost.xml` to `.repo/local_manifests/`, `repo sync`, set
    `FYT_PB1_MESA := panfrost`, and build. Mesa `65315b54f0d58875e756846ba6a3fca8816b77b0` lands beside the AOSP
    project; its `android/Android.mk` adds `libEGL_mesa`, `libGLESv1_CM_mesa`, `libGLESv2_mesa` and
    `libgallium_dri`.
 3. If the freedesktop pin fails, the recorded fallback is to remove the experiment file and return to
    `FYT_PB1_MESA := aosp`. The fallback revision has no `android/Android.mk`, so it builds no Panfrost GLES:
-   G-2 stays open and `user` builds stay refused until a Mesa revision passes PB-1.
+   G-2 stays open, product images are refused and `user` builds stay refused until a Mesa revision passes
+   PB-1.
 
 ## Release workflow
 
@@ -58,7 +61,10 @@ and vendor projects move with their branches. Such a tree is never a release.
      -o fyt-release.xml
    ```
 
-   Every input is read with `git show` from the two commits, never from a working tree: the developer
+   Run the tool of the device commit itself (`git -C device/fyt/ums512_1h10 checkout <device-commit>` first):
+   it refuses to run unless its own bytes and `tools/check-stock-files.py` equal that commit's, and records
+   both hashes in the header. Every input is read with `git cat-file` from the two commits (replace refs and
+   the caller's git environment ignored), never from a working tree: the developer
    manifest (`--developer`, default `manifests/local_manifest.xml`) and each `--experiment` are paths in
    the device commit; `verify-files.py`, `verifier-contract.json` and the unit's `private-inputs.json` come
    from the vendor commit. It refuses a `developer` device commit, a missing commit, a vendor contract
@@ -68,6 +74,10 @@ and vendor projects move with their branches. Such a tree is never a release.
    that disagrees with the commit's `FYT_PB1_MESA`.
 3. In a clean directory, initialise from the same LineageOS commit with `--git-lfs`, install
    `fyt-release.xml` as the only file in `.repo/local_manifests/`, `repo sync -c`, run `patches/apply.sh`.
+   Every candidate or release configuration runs `release-manifest.py check-tree`: the tree must have that
+   one manifest, and the device and vendor projects must be exactly at its commits with nothing modified,
+   staged, untracked or ignored (the vendor project's `units/<unit>/proprietary/` private bytes excepted,
+   which `verify-files.py` hashes).
 4. Record the AV-PIN1 snapshot with `repo manifest -r -o snapshot.xml` and check it with
    `release-manifest.py check-snapshot --release fyt-release.xml --snapshot snapshot.xml`. The parent
    repository stores `fyt-release.xml` and `snapshot.xml` with the release record. Later rebuilds use the

@@ -126,24 +126,67 @@ def make_reloc(image):
 
 # Modules whose sha256 the kernel build result records (k515-build-state.py REQUIRED_MODULES, fyt).
 RESULT_MODULES = ("fyt_ioctrl", "tp2850")
+KERNEL_HEAD = "1" * 40
+MODULES_HEAD = "2" * 40
+
+
+MANDATORY = ("build-status kernel-release build-identity prebuilts-manifest modules-dep all-modules outside-out "
+             "sources-after-build")
 
 
 def build_result(image, dtb, modules, release=RELEASE, extra=()):
-    """dist/fyt/build-result.txt of a passing fyt build (k515-build-state.py result)."""
-    lines = ["k515 build result 1", "target fyt", "kernel-head " + "1" * 40, "modules-head " + "2" * 40,
-             "build-status PASS exit 0", "file Image sha256 " + sha256(image),
+    """dist/fyt/build-result.txt of a passing fyt build (k515-build-state.py result). `modules` maps
+    each module name to its file in the staging directory OUT/staging/lib/modules/<release>."""
+    staging = os.path.commonpath(list(modules.values()))
+    while not os.path.isfile(os.path.join(staging, "modules.dep")):
+        staging = os.path.dirname(staging)
+    dep = os.path.join(staging, "modules.dep")
+    with open(dep, encoding="utf-8") as source:
+        listed = sorted(line.split(":", 1)[0] for line in source if line.strip())
+    lines = ["k515 build result 1", "target fyt", "kernel-head " + KERNEL_HEAD, "modules-head " + MODULES_HEAD,
+             "build-status PASS exit 0", "prebuilts-manifest sha256 " + "6" * 64 + " PASS",
+             "file Image sha256 " + sha256(image),
              "file %s sha256 %s" % (DTB_NAME, sha256(dtb)), "file vmlinux sha256 " + "3" * 64,
-             "kernel-release %s PASS" % release]
+             "kernel-release %s PASS" % release,
+             "build-identity build-user@build-host '#1 SMP PREEMPT Tue Sep 1 07:28:07 UTC 2026' PASS"]
     for name in RESULT_MODULES:
         lines += ["module %s sha256 %s undefined 4" % (name, sha256(modules[name])),
                   "module %s unresolved 0" % name]
+    lines += ["module fyt_ioctrl built-under fyt_modules/fyt-ioctrl PASS",
+              "module tp2850 built-under fyt_modules/tp2850 PASS",
+              "modules-dep sha256 %s modules %d PASS" % (sha256(dep), len(listed))]
+    lines += ["staged-module %s sha256 %s" % (rel, sha256(os.path.join(staging, rel))) for rel in listed]
+    lines += ["all-modules staged %d dist %d PASS" % (len(listed), len(listed)),
+              "outside-out dirs 3 files 0 PASS", "sources-after-build PASS problems 0",
+              "mandatory %s PASS" % MANDATORY]
     lines += list(extra) + ["result PASS"]
     return "\n".join(lines) + "\n"
+
+
+def provenance_text(inputs, test_mode="0", workspace=None):
+    """dist/fyt/build-provenance.txt as k515-kernel.sh writes it after the result."""
+    workspace = inputs["workspace"] if workspace is None else workspace
+    result = sha256(inputs["result"])
+    # k515-kernel.sh copies the modules-dep hash from the result (sed), not from the file.
+    with open(inputs["result"], encoding="utf-8") as source:
+        found = re.findall(r"(?m)^modules-dep sha256 ([0-9a-f]{64}) ", source.read())
+    dep = found[0] if found else sha256(os.path.join(inputs["modules"], "modules.dep"))
+    return ("target fyt\nstarted 2026-12-09T00:00:00Z\nfinished 2026-12-09T00:10:00Z\nlog %s/logs/build.log\n"
+            "host k515\nworkspace %s\ntest-mode %s\nsha256 %s %s/tools/k515-kernel.sh\n"
+            "build-result sha256 %s\nmodules-dep sha256 %s\nresult PASS\n"
+            % (workspace, workspace, test_mode, "5" * 64, workspace, result, dep))
+
+
+def write_result(inputs, text):
+    """Replace the build result and rewrite the provenance beside it, as one parent build would."""
+    write(inputs["result"], text)
+    write(inputs["provenance"], provenance_text(inputs))
 
 
 def make_kernel_inputs(base, vermagic=VERMAGIC, release=RELEASE):
     """Write a fyt kernel build's dist (Image, DTB, build result and provenance), Image.reloc and the
     staging module directory OUT/staging/lib/modules/<release>; return their paths."""
+    base = os.path.abspath(base)
     dist = os.path.join(base, "dist", "fyt")
     image_bytes = make_image(release, vermagic)
     image = write(os.path.join(dist, "Image"), image_bytes)
@@ -157,11 +200,13 @@ def make_kernel_inputs(base, vermagic=VERMAGIC, release=RELEASE):
         deps = [os.path.basename(d)[:-3].replace("-", "_") for d in line.split(":", 1)[1].split()]
         name = os.path.basename(rel)[:-3]
         paths[name] = write(os.path.join(modules, rel), make_ko(name, vermagic, deps or None))
-    result = write(os.path.join(dist, "build-result.txt"), build_result(image, dtb, paths, release))
-    provenance = write(os.path.join(dist, "build-provenance.txt"),
-                       "target fyt\nstarted 2026-12-09T00:00:00Z\nhost k515\n")
-    return {"image": image, "reloc": reloc, "dtb": dtb, "modules": modules, "result": result,
-            "provenance": provenance, "dist": dist, "module_paths": paths}
+    kernel_release = write(os.path.join(base, "out", "fyt", "kernel5.15", "include", "config", "kernel.release"),
+                           release + "\n")
+    inputs = {"image": image, "reloc": reloc, "dtb": dtb, "modules": modules,
+              "result": os.path.join(dist, "build-result.txt"), "provenance": os.path.join(dist, "build-provenance.txt"),
+              "dist": dist, "module_paths": paths, "workspace": base, "kernel_release": kernel_release}
+    write_result(inputs, build_result(image, dtb, paths, release))
+    return inputs
 
 
 def stage_args(inputs, out, device, unit=UNIT):
@@ -242,12 +287,18 @@ all:
 \t@echo FYT_CONFIG_OK
 """
 
+# The shape of the reversecam component's android/reversecam-adapters.mk: an include guard, the fixed
+# variant names, no variant defined yet, and an error for any true gate.
 ADAPTERS_MK = """\
+ifndef REVERSECAM_ADAPTERS_MK_INCLUDED
+REVERSECAM_ADAPTERS_MK_INCLUDED := true
 REVERSECAM_CAPTURE_ADAPTER_MODULE := vendor.librehu.reversecam-service_dcam
 REVERSECAM_DISPLAY_ADAPTER_MODULE := reverseview_sf
+REVERSECAM_ADAPTER_MODULES_DEFINED :=
 REVERSECAM_ADAPTER_PACKAGES :=
 ifeq ($(REVERSECAM_GATE_CAPTURE),true)
 $(error reversecam: capture adapter not available)
+endif
 endif
 """
 
@@ -255,7 +306,8 @@ endif
 VENDOR_VERIFY_STUB = r'''#!/usr/bin/env python3
 import hashlib, json, os, sys
 root = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(root, "calls.log"), "a") as log:
+# The log is kept outside the vendor project (at the Android top), so the project stays clean.
+with open(os.path.join(root, "..", "..", "..", "verify-calls.log"), "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\n")
 args = sys.argv[1:]
 if len(args) not in (4, 5) or args[0] != "--unit" or args[-2] != "--stock-build" or (
@@ -350,6 +402,7 @@ def build_android_tree(top):
     # Vendor repository with a recording verifier and pinned private inputs.
     vendor = os.path.join(top, "vendor", "fyt", "ums512_1h10")
     write(os.path.join(vendor, "verify-files.py"), VENDOR_VERIFY_STUB, 0o755)
+    write(os.path.join(vendor, ".gitignore"), "units/*/proprietary/**\n!units/*/proprietary/.gitkeep\n")
     write(os.path.join(vendor, "verifier-contract.json"), json.dumps(VENDOR_CONTRACT, indent=2) + "\n")
     files = {}
     for rel, when in STOCK_FILES.items():
@@ -396,3 +449,26 @@ def run_make(top, variant="userdebug", env=None, args=()):
             key, _, value = line[7:].partition("=")
             values[key] = value
     return result, values
+
+
+COMPONENT_PATHS = ("vendor/librehu/fytmcud", "vendor/librehu/reversecam", "vendor/librehu/agdspd",
+                   "vendor/librehu/fyt-audio-hal", "vendor/librehu/fyt-bluetooth-hal")
+
+
+def commit_sources(top, message="sources"):
+    """Make the device and vendor projects of a synthetic tree clean git commits and write the one
+    release manifest (.repo/local_manifests/fyt-release.xml) that pins them; return the two commits."""
+    heads = {}
+    for rel in ("device/fyt/ums512_1h10", "vendor/fyt/ums512_1h10"):
+        repo = os.path.join(top, rel)
+        if not os.path.isdir(os.path.join(repo, ".git")):
+            git(repo, "init", "-q")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "--allow-empty", "-m", message)
+        heads[rel] = git(repo, "rev-parse", "HEAD")
+    rows = "".join('  <project path="%s" name="%s" remote="fyt-open" revision="%s" />\n'
+                   % (rel, rel.replace("/", "_"), heads.get(rel, "0" * 40))
+                   for rel in ("device/fyt/ums512_1h10", "vendor/fyt/ums512_1h10") + COMPONENT_PATHS)
+    write(os.path.join(top, ".repo", "local_manifests", "fyt-release.xml"),
+          '<manifest>\n  <remote name="fyt-open" fetch="https://github.com/open-fyt7862/" />\n%s</manifest>\n' % rows)
+    return heads

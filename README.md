@@ -25,10 +25,23 @@ then running the host validators before building.
 
 ## Status
 
-This branch is fail-closed and not yet build- or flash-ready. Product DTS evidence, generated ueventd/genfs/fstab
-paths, AGDSP firmware geometry, reverse-camera adapters, LibreHU PIN-1, CarPlay SE-2, Mesa PB-1 and several
-hardware gates remain open. Userdebug is the bring-up target. A user/release image remains blocked by the makefile
-gates.
+This branch is fail-closed and not yet build- or flash-ready. What stops a build today, in the order it is hit:
+
+- Every configuration, `m nothing` included, needs a kernel stage written by `tools/stage-kernel.py` from a
+  passing `fyt` kernel build, the patched Android projects (`patches/`), and the unit's pinned private stock
+  inputs (vendor repository).
+- Every configuration stops while `@GEN` placeholders remain (S-1 partition numbers, SE-1 `audcp_boot`, BT-A1
+  rfkill, BL-1 backlight, FS-2 USB; `sepolicy/README.md` §5). They are filled from hardware gate records only.
+- With the default `FYT_PB1_MESA := aosp` (no GLES driver) only the pre-product `m nothing` route is allowed:
+  `Android.mk` and `fyt-bootimg.mk` fail `droid`, every `*image` goal, `dist`, OTA and target-files, and the
+  boot, system, system_ext, vendor, product and super images. Product images need PB-1 to pass with
+  `FYT_PB1_MESA := panfrost` (`manifests/README.md`).
+- A `user` build is also refused until PIN-1 (LibreHU-service), the reverse-camera capture and display gates
+  (RV-IOC1, C-2-heap, C-2, RV-SF1, RV-PM1), FM-WL1 (`FYT_MCU_VARIANT := fmwl1`), MS-4 (`agdsp.conf`) and a
+  private release key.
+  CarPlay stays out of every build until SE-2. Product DTS evidence and AGDSP firmware geometry remain open.
+
+Userdebug with `FYT_PB1_MESA := panfrost` is the bring-up target once the items above are closed.
 
 ## Source layout
 
@@ -40,7 +53,7 @@ gates.
 - `patches/`: build-required Android patches and `series.lock` (input/result trees, patch hashes).
 - `modules/`, `tools/`, `tests/`: module policy, staging and validators, host tests.
 - `manifests/`: developer manifest, the PB-1 experiment and the release workflow.
-- `Android.mk`: build-time recheck of the private stock inputs.
+- `Android.mk`: build-time recheck of the private stock inputs and the kernel stage, and the PB-1 image refusal.
 
 ## Preparing a LineageOS tree
 
@@ -52,27 +65,40 @@ curl -fL https://raw.githubusercontent.com/open-fyt7862/android_device_fyt_ums51
 repo sync -c -j8
 # From the Android source root:
 device/fyt/ums512_1h10/patches/apply.sh "$PWD"
-# Stage the outputs of one passing `fyt` kernel build (DIST = its dist/fyt, OUT = its out/fyt; source
-# contract in tools/stage-kernel.py):
+# Stage the outputs of one passing `fyt` kernel build of the parent's kernel workspace W
+# (DIST = W/dist/fyt, OUT = W/out/fyt; source contract in tools/stage-kernel.py):
 device/fyt/ums512_1h10/tools/stage-kernel.py stage --unit joying-jy-tq160n4g-1 \
   --build-result DIST/build-result.txt --build-provenance DIST/build-provenance.txt \
   --image DIST/Image --image-reloc <mkshim.py output for DIST/Image> --dtb DIST/ums512-fyt6315.dtb \
   --modules-dir OUT/staging/lib/modules/<kernel release> --out device/fyt/ums512_1h10-kernel
-# Host tests, from device/fyt/ums512_1h10:
-python3 -m unittest discover -s tests -v
+# Host tests, from device/fyt/ums512_1h10 (-B: no __pycache__, which a candidate build would refuse):
+python3 -B -m unittest discover -s tests -v
 ```
 
 `tests/test_make_gates.py` also runs the real vendor verifier when it finds the vendor repository: `FYT_VENDOR_REPO`,
 else `../vendor` (the parent project's `kernel-5.15/android/repos/` layout), else a sibling checkout.
 
+Staging arguments, all required and all from the same build: `--build-result` and `--build-provenance` are
+DIST's files (provenance `workspace W`, `test-mode 0`, the result's and modules.dep's sha256, last line
+`result PASS`); the result must carry the parent's PASS lines (`kernel-head`, `modules-head`, `build-status`,
+`kernel-release`, `build-identity`, `prebuilts-manifest`, `modules-dep`, one `staged-module` per module,
+`all-modules`, `outside-out`, `sources-after-build`, `mandatory ... PASS`) and nothing failing; `--image` and
+`--dtb` are DIST's `Image` and the unit's `FYT_UNIT_DTB`; `--modules-dir` is OUT's modules_install directory,
+whose `kernel5.15/include/config/kernel.release` must match. `--image-reloc` may come from anywhere but must be
+the pinned shim of exactly that Image. `--replace` rebuilds an existing stage.
+
 `-b` names the exact LineageOS manifest commit; `--git-lfs` is required by LineageOS. Then put the unit's
 private stock files under `vendor/fyt/ums512_1h10/units/<unit>/proprietary/` (vendor README). `BoardConfig.mk`
 verifies the patch result trees (read-only), the kernel stage manifest, that every installed stock file is hashed
 by the vendor verifier (`tools/check-stock-files.py`) and the private-input hashes at every configuration, and
-fails if any of them is missing or different.
+fails if any of them is missing or different; `Android.mk` and `fyt-bootimg.mk` repeat the stage and stock checks
+before the files are installed or packed. A unit name (`FYT_UNIT` from any source) is 1-63 characters of
+`a-z`, `0-9` and `-`, not starting or ending with `-`.
 
 Releases use exact device and vendor commits, written by `tools/release-manifest.py`, and the AV-PIN1
-`repo manifest -r` snapshot: see [`manifests/README.md`](manifests/README.md).
+`repo manifest -r` snapshot: see [`manifests/README.md`](manifests/README.md). A candidate or release build
+configures only in a tree synced from that one release manifest, with the device and vendor projects clean at
+the pinned commits (`release-manifest.py check-tree`).
 
 The architecture, evidence gates, kernel integration and release records remain in the parent UIS7862 project
 under `kernel-5.15/`.

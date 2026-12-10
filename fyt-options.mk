@@ -30,6 +30,12 @@ FYT_TOOLS_DIR := $(FYT_DEVICE_PATH)/tools
 # LibreHU-service fork checkout (PIN-1). manifests/local_manifest.xml adds the project only with its
 # fork commit; the fork provides android/librehu.mk.
 FYT_LIBREHU_DIR := external/LibreHU-service
+FYT_MESA_PANFROST_DIR := external/mesa3d-panfrost
+# A command-line value would win over these := assignments and point every include, policy directory
+# and check below at another tree, so they are checked before anything uses them.
+FYT_LOCATION_VARS := FYT_TOOLS_DIR FYT_FYTMCUD_DIR FYT_REVERSECAM_DIR FYT_AGDSPD_DIR FYT_AUDIO_HAL_DIR \
+    FYT_BLUETOOTH_HAL_DIR FYT_LIBREHU_DIR FYT_MESA_PANFROST_DIR
+$(foreach v,FYT_LOCATION_VARS $(FYT_LOCATION_VARS),$(call fyt-require-origin,$(v),file,set only by fyt-options.mk))
 
 # Kernel artefacts, written only by tools/stage-kernel.py from one passing `fyt` kernel build
 # (its build-result.txt; source contract in the tool's docstring). LineageOS "<device>-kernel"
@@ -40,9 +46,11 @@ FYT_LIBREHU_DIR := external/LibreHU-service
 #   modules/*.ko                every vendor module (android-vendor.md §3), flat
 #   modules/{m0,m1,m2}.list     this tree's tools/gen-modules-rc.py output
 #   modules/fyt.modules.rc      this tree's tools/gen-modules-rc.py output
-#   fyt-kernel-stage.sha256     SHA256 manifest of all of the above, the device tools used, and the
-#                               build-result.txt, build-provenance.txt, Image and modules.dep hashes
-# BoardConfig.mk verifies the manifest at configuration time; fyt-bootimg.mk again before packing.
+#   fyt-kernel-stage.sha256     SHA256 manifest of all of the above, the device tools used, the
+#                               build-result.txt, build-provenance.txt, Image and modules.dep hashes, the
+#                               build's kernel/modules heads and every source module's hash
+# BoardConfig.mk verifies the manifest at configuration time; Android.mk again before any staged module,
+# list or rc is installed and before vendor.img; fyt-bootimg.mk again before packing boot.img.
 FYT_KERNEL_STAGE := device/fyt/ums512_1h10-kernel
 FYT_KERNEL_STAGE_MANIFEST := $(FYT_KERNEL_STAGE)/fyt-kernel-stage.sha256
 FYT_STAGE_KERNEL := $(FYT_TOOLS_DIR)/stage-kernel.py
@@ -85,7 +93,9 @@ endif
 #   panfrost  manifests/experiments/pb1-mesa-panfrost.xml adds freedesktop Mesa 65315b54f0d5 at
 #             $(FYT_MESA_PANFROST_DIR), beside the untouched AOSP project. Its android/Android.mk builds
 #             the Panfrost GLES modules with BOARD_MESA3D_USES_MESON_BUILD.
-FYT_MESA_PANFROST_DIR := external/mesa3d-panfrost
+# With `aosp` the tree is only for the pre-product `m nothing` route: Android.mk and fyt-bootimg.mk
+# fail every product image and image goal (system, vendor, boot, super, droid, dist, OTA) until PB-1
+# selects `panfrost`, so no image without a GLES driver can be produced.
 ifeq ($(filter aosp panfrost,$(FYT_PB1_MESA)),)
 $(error fyt: FYT_PB1_MESA must be aosp or panfrost, got '$(FYT_PB1_MESA)')
 endif
@@ -153,12 +163,36 @@ endif
 
 # Reverse-camera adapter ownership lives in the reversecam submodule. The product provides only the
 # three boolean gate results; the component fixes module names, overrides and fail-closed errors.
+# Its include guard and outputs must not exist before the include (an environment or command-line
+# REVERSECAM_ADAPTERS_MK_INCLUDED would skip the whole file, and a preset REVERSECAM_ADAPTER_PACKAGES
+# or module name would stand in for the component's), and afterwards every output must come from a
+# makefile and the package list must be exactly the variants of the true gates.
+FYT_REVERSECAM_GATE_VARS := REVERSECAM_GATE_CAPTURE REVERSECAM_GATE_DISPLAY REVERSECAM_GATE_EARLY_KMS
+FYT_REVERSECAM_OUTPUT_VARS := REVERSECAM_CAPTURE_ADAPTER_MODULE REVERSECAM_DISPLAY_ADAPTER_MODULE \
+    REVERSECAM_ADAPTER_PACKAGES
+FYT_REVERSECAM_PRESET_VARS := REVERSECAM_ADAPTERS_MK_INCLUDED REVERSECAM_ADAPTER_MODULES_DEFINED \
+    $(FYT_REVERSECAM_OUTPUT_VARS)
+$(foreach v,FYT_REVERSECAM_GATE_VARS FYT_REVERSECAM_OUTPUT_VARS FYT_REVERSECAM_PRESET_VARS,\
+  $(call fyt-require-origin,$(v),file,set only by fyt-options.mk))
+$(foreach v,$(FYT_REVERSECAM_PRESET_VARS),$(call fyt-require-origin,$(v),undefined,set only by the reversecam component's reversecam-adapters.mk))
 REVERSECAM_GATE_CAPTURE := $(FYT_GATE_REVERSECAM_CAPTURE)
 REVERSECAM_GATE_DISPLAY := $(FYT_GATE_REVERSECAM_DISPLAY)
 REVERSECAM_GATE_EARLY_KMS := $(FYT_GATE_REVERSECAM_EARLY_KMS)
+FYT_REVERSECAM_GATES_SET := $(call fyt-options-snapshot,$(FYT_REVERSECAM_GATE_VARS))
+$(foreach v,$(FYT_REVERSECAM_GATE_VARS),$(call fyt-require-origin,$(v),file,set only by fyt-options.mk from the FYT_GATE_REVERSECAM_* switches))
 FYT_REVERSECAM_ADAPTERS_MK := $(FYT_REVERSECAM_DIR)/android/reversecam-adapters.mk
 $(call fyt-require-file,$(FYT_REVERSECAM_ADAPTERS_MK),reverse-camera adapter contract)
 include $(FYT_REVERSECAM_ADAPTERS_MK)
+$(foreach v,$(FYT_REVERSECAM_GATE_VARS) $(FYT_REVERSECAM_OUTPUT_VARS),$(call fyt-require-origin,$(v),file,after reversecam-adapters.mk it must still come from a makefile))
+ifneq ($(call fyt-options-snapshot,$(FYT_REVERSECAM_GATE_VARS)),$(FYT_REVERSECAM_GATES_SET))
+$(error fyt: reversecam-adapters.mk changed the REVERSECAM_GATE_* inputs)
+endif
+FYT_REVERSECAM_EXPECTED_PACKAGES := $(strip \
+    $(if $(filter true,$(FYT_GATE_REVERSECAM_CAPTURE)),$(REVERSECAM_CAPTURE_ADAPTER_MODULE)) \
+    $(if $(filter true,$(FYT_GATE_REVERSECAM_DISPLAY)),$(REVERSECAM_DISPLAY_ADAPTER_MODULE)))
+ifneq ($(sort $(REVERSECAM_ADAPTER_PACKAGES)),$(sort $(FYT_REVERSECAM_EXPECTED_PACKAGES)))
+$(error fyt: REVERSECAM_ADAPTER_PACKAGES '$(strip $(REVERSECAM_ADAPTER_PACKAGES))' is not the variant list of the true reverse-camera gates '$(FYT_REVERSECAM_EXPECTED_PACKAGES)')
+endif
 
 # LibreHU-service (PIN-1, build-and-validation.md §3): not in the build until the fork commit is
 # pinned. Its product makefile is the fork's own android/librehu.mk.
@@ -189,13 +223,49 @@ FYT_CHECK_STOCK_FILES_CMD := python3 $(FYT_CHECK_STOCK_FILES) --contract $(FYT_V
     --stock-build $(FYT_UNIT_STOCK_BUILD) $(if $(filter true,$(BOARD_BT_PATH_B)),,--bluetooth-path-a) \
     -- $(FYT_STOCK_FILES)
 
+# -----------------------------------------------------------------------------
+# Input scans (tools/check-inputs.py). sepolicy/sepolicy.mk runs the @GEN placeholder scan over every
+# installed device input, the selected unit, the kernel stage's lists/rc/modules and the android/
+# directory of every component the build includes; BoardConfig.mk runs the SE-2 xcertplay guard over
+# the final policy directory lists.
+# -----------------------------------------------------------------------------
+FYT_CHECK_INPUTS := $(FYT_TOOLS_DIR)/check-inputs.py
+FYT_GEN_SCAN_ROOTS := \
+    $(addprefix $(FYT_DEVICE_PATH)/,rootdir sepolicy config.fs overlay permissions manifest.xml \
+        framework_compatibility_matrix.xml units/$(FYT_UNIT)) \
+    $(FYT_KERNEL_STAGE)/modules \
+    $(addsuffix /android,$(FYT_FYTMCUD_DIR) $(FYT_REVERSECAM_DIR) $(FYT_AGDSPD_DIR) $(FYT_AUDIO_HAL_DIR) \
+        $(FYT_BLUETOOTH_HAL_DIR)) \
+    $(if $(filter true,$(FYT_WITH_LIBREHU_SERVICE)),$(FYT_LIBREHU_DIR)/android) \
+    $(if $(filter true,$(FYT_WITH_FM_RADIO)),$(FYT_FM_HAL_DIR)/android)
+FYT_GEN_SCAN_CMD := python3 $(FYT_CHECK_INPUTS) placeholders $(FYT_GEN_SCAN_ROOTS)
+FYT_XCERTPLAY_CHECK_CMD := python3 $(FYT_CHECK_INPUTS) no-xcertplay
+
+# Candidate/release only (run below, after the origin checks): the device and vendor projects are
+# clean checkouts of the exact commits the tree's single release manifest pins
+# (tools/release-manifest.py check-tree).
+FYT_RELEASE_MANIFEST_TOOL := $(FYT_TOOLS_DIR)/release-manifest.py
+FYT_SOURCE_COMMITS_CMD := python3 $(FYT_RELEASE_MANIFEST_TOOL) check-tree --top . --unit $(FYT_UNIT)
 # Every location and command above decides what is verified. A command-line or `override` value would
 # replace it (a plain := does not win over the command line), so each must come from these files.
 FYT_FILE_ORIGIN_VARS := FYT_DEVICE_PATH FYT_TOOLS_DIR FYT_KERNEL_STAGE FYT_KERNEL_STAGE_MANIFEST \
     FYT_STAGE_KERNEL FYT_KERNEL_STAGE_VERIFY_CMD FYT_PATCH_TOOL FYT_PATCH_VERIFY_CMD \
     FYT_STOCK_FILES_ALWAYS FYT_STOCK_FILES_BLUETOOTH_PATH_A FYT_STOCK_FILES FYT_VENDOR_DIR \
     FYT_VENDOR_VERIFY FYT_VENDOR_CONTRACT FYT_VENDOR_VERIFY_ARGS FYT_VENDOR_VERIFY_CMD \
-    FYT_CHECK_STOCK_FILES FYT_CHECK_STOCK_FILES_CMD FYT_UNIT_VENDOR_DIR FYT_STOCK_FILES_DIR
+    FYT_CHECK_STOCK_FILES FYT_CHECK_STOCK_FILES_CMD FYT_UNIT_VENDOR_DIR FYT_STOCK_FILES_DIR \
+    FYT_LIBREHU_PRODUCT_MK FYT_LIBREHU_APP_MODULE FYT_FM_HAL_PACKAGE \
+    FYT_REVERSECAM_ADAPTERS_MK FYT_REVERSECAM_GATE_VARS FYT_REVERSECAM_OUTPUT_VARS FYT_REVERSECAM_PRESET_VARS \
+    FYT_REVERSECAM_GATES_SET FYT_REVERSECAM_EXPECTED_PACKAGES FYT_FYTMCUD_PACKAGE FYT_FYTMCUD_OTHER_PACKAGE \
+    FYT_CHECK_INPUTS FYT_GEN_SCAN_ROOTS FYT_GEN_SCAN_CMD FYT_XCERTPLAY_CHECK_CMD \
+    FYT_RELEASE_MANIFEST_TOOL FYT_SOURCE_COMMITS_CMD
+$(call fyt-require-origin,FYT_FILE_ORIGIN_VARS,file,the list of checked variables itself)
 $(foreach v,$(FYT_FILE_ORIGIN_VARS),$(call fyt-require-origin,$(v),file,set only by the device makefiles))
+
+ifneq ($(FYT_BUILD_KIND),developer)
+$(call fyt-require-file,$(FYT_RELEASE_MANIFEST_TOOL),release manifest tool)
+ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-run-check,$(FYT_BUILD_KIND) source commits ($(FYT_SOURCE_COMMITS_CMD)),$(FYT_SOURCE_COMMITS_CMD))
+endif
+endif
 
 endif # FYT_OPTIONS_MK_INCLUDED

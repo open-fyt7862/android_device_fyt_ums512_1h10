@@ -14,10 +14,13 @@ The index tree is computed read-only: the entries of `git ls-files --stage` are 
 temporary index whose objects go to a temporary object directory (the project's objects are an
 alternate), and `git write-tree` runs there. The project's index, object database and working tree
 are never written by verify, record or the state check of apply. An index entry marked skip-worktree
-or assume-unchanged hides working-tree changes from `git diff`, so it is drift.
+or assume-unchanged hides working-tree changes from `git diff`, so it is drift. git runs without
+replace objects (refs/replace, GIT_REPLACE_REF_BASE), without fsmonitor and without the caller's
+GIT_DIR, index, object-directory, namespace or config-injection variables.
 
   unpatched  HEAD == inputCommit, index tree == inputTree, working tree == index, nothing untracked
-  patched    index tree == resultTree, working tree == index, nothing untracked, and HEAD is either
+             (ignored files count: .gitignore, info/exclude or core.excludesFile must not hide a file)
+  patched    index tree == resultTree, working tree == index, nothing untracked or ignored, and HEAD is either
              inputCommit (staged by `apply`) or a commit whose parent is inputCommit and whose tree is
              resultTree (the developer committed the staged series)
   drifted    anything else
@@ -64,15 +67,27 @@ class Failure(Exception):
     pass
 
 
+# Caller variables that would make git read another repository, index or object store, rewrite objects
+# (replace refs, grafts) or inject configuration.
+GIT_SCRUBBED = ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIR",
+                "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE",
+                "GIT_SHALLOW_FILE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CEILING_DIRECTORIES",
+                "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS")
+
+
 def git(repo, *args, env=None, check=True, stdin=None):
     full_env = dict(os.environ, **GIT_ENV)
-    for name in ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIR",
-                 "GIT_WORK_TREE", "GIT_COMMON_DIR"):
-        full_env.pop(name, None)
+    for name in list(full_env):
+        if name in GIT_SCRUBBED or name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            full_env.pop(name)
+    full_env["GIT_NO_REPLACE_OBJECTS"] = "1"
     if env:
         full_env.update(env)
-    # No fsmonitor: a stale monitor answer would hide working-tree changes from `git diff`.
-    result = subprocess.run(["git", "-C", repo, "-c", "core.autocrlf=false", "-c", "core.fsmonitor=false", *args],
+    # No fsmonitor: a stale monitor answer would hide working-tree changes from `git diff`. No untracked
+    # cache: a stale cache could hide an untracked file.
+    result = subprocess.run(["git", "--no-replace-objects", "-C", repo, "-c", "core.autocrlf=false",
+                             "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+                             "-c", "core.attributesFile=" + os.devnull, *args],
                             capture_output=True, text=True, env=full_env, input=stdin)
     if check and result.returncode:
         raise Failure("%s: git %s: %s" % (repo, " ".join(args), (result.stderr or result.stdout).strip()))
@@ -220,6 +235,11 @@ def hidden_entries(repo):
     return hidden
 
 
+def untracked_files(repo):
+    """Every file not in the index, ignored ones included (no exclude rules are applied)."""
+    return [path for path in git(repo, "ls-files", "--others", "-z").stdout.split("\0") if path]
+
+
 def state_of(repo, project):
     """Return (state, detail) for one project without modifying it."""
     head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").stdout.strip()
@@ -231,9 +251,9 @@ def state_of(repo, project):
     index_tree_id = index_tree(repo)
     if git(repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode:
         return "drifted", "working tree differs from the index"
-    untracked = git(repo, "ls-files", "--others", "--exclude-standard").stdout.split()
+    untracked = untracked_files(repo)
     if untracked:
-        return "drifted", "untracked files: %s" % " ".join(untracked[:5])
+        return "drifted", "untracked or ignored files: %s" % " ".join(untracked[:5])
     if index_tree_id == project["inputTree"]:
         if head != project["inputCommit"]:
             return "drifted", "HEAD %s is not the input commit %s" % (head, project["inputCommit"])
@@ -314,8 +334,8 @@ def cmd_record(args):
         head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").stdout.strip()
         head_tree = git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
         if index_tree(repo) != head_tree or hidden_entries(repo) or git(
-                repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode or git(
-                repo, "ls-files", "--others", "--exclude-standard").stdout.strip():
+                repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv", check=False).returncode or \
+                untracked_files(repo):
             raise Failure("%s: record needs a clean, unpatched checkout at its input commit" % path)
         with tempfile.TemporaryDirectory(prefix="fyt-patch-index-") as tmp:
             os.makedirs(os.path.join(tmp, "objects"))

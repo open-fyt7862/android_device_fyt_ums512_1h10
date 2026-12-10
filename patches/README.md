@@ -38,8 +38,11 @@ whose tree is the result tree counts as applied.
 `BoardConfig.mk` runs `apply.py verify --top .` at every configuration, so `m` fails while any project is
 unpatched or has drifted. `verify` and the state check of `apply` are read-only: the index tree is computed in a
 temporary index with a temporary object directory (the project's objects as an alternate), git environment
-variables such as `GIT_INDEX_FILE` from the caller are ignored, and skip-worktree or assume-unchanged entries
-count as drift because they hide working-tree edits from `git diff`.
+variables such as `GIT_INDEX_FILE`, `GIT_DIR`, `GIT_REPLACE_REF_BASE` or `GIT_CONFIG_PARAMETERS` from the
+caller are ignored, git runs with `--no-replace-objects` (a `refs/replace/` entry cannot fake the patch
+commit), and skip-worktree or assume-unchanged entries count as drift because they hide working-tree edits
+from `git diff`. Every file outside the index counts as drift, ignored ones included: `.gitignore`,
+`.git/info/exclude` or a `core.excludesFile` cannot hide an added source file.
 
 Changing a patch or a pin: update the patch files and the manifest pin, sync, reset the projects to the new
 input commits, then run `apply.py record --top "$PWD"` and commit the new `series.lock`. `record` uses a

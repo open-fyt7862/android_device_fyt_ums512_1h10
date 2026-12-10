@@ -151,7 +151,7 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(s.git(self.repo, "status", "--porcelain"), "M b.txt")
         s.git(self.repo, "checkout", "-q", "--", "b.txt")
         s.write(os.path.join(self.repo, "stray.txt"), "x\n")
-        self.assertFailsWith(self.tool("apply"), "untracked files: stray.txt")
+        self.assertFailsWith(self.tool("apply"), "untracked or ignored files: stray.txt")
         os.unlink(os.path.join(self.repo, "stray.txt"))
         s.write(os.path.join(self.repo, "b.txt"), "other base\n")
         s.git(self.repo, "commit", "-q", "-am", "moved")
@@ -242,6 +242,40 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("external/foo: unpatched", result.stderr)
         self.assertFalse(os.path.exists(other))
+
+    def test_ignored_files_are_drift(self):
+        # Before: `ls-files --exclude-standard` let info/exclude or core.excludesFile hide an added file.
+        self.assertEqual(self.tool("apply").returncode, 0)
+        s.write(os.path.join(self.repo, ".git", "info", "exclude"), "hidden.h\n")
+        s.write(os.path.join(self.repo, "hidden.h"), "#define FYT_HIDDEN 1\n")
+        self.assertNotIn("hidden.h", s.git(self.repo, "status", "--porcelain", "--untracked-files=all"))
+        self.assertFailsWith(self.tool("verify"), "untracked or ignored files: hidden.h")
+        os.unlink(os.path.join(self.repo, ".git", "info", "exclude"))
+        excludes = s.write(os.path.join(self.tmp, "excludes"), "hidden.h\n")
+        config = s.write(os.path.join(self.tmp, "gitconfig"), "[core]\n\texcludesFile = %s\n" % excludes)
+        import subprocess
+        result = subprocess.run([sys.executable, TOOL, "verify", "--top", self.top, "--lock", self.lock,
+                                 "--patches-dir", self.patches], capture_output=True, text=True,
+                                env=dict(os.environ, GIT_CONFIG_GLOBAL=config, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("untracked or ignored files: hidden.h", result.stderr)
+        os.unlink(os.path.join(self.repo, "hidden.h"))
+        self.assertEqual(self.tool("verify").returncode, 0)
+
+    def test_replace_refs_do_not_fake_the_patch_commit(self):
+        # Before: a replace ref gave a foreign HEAD the input commit as parent.
+        with open(self.lock, encoding="utf-8") as source:
+            project = json.load(source)["projects"][0]
+        self.assertEqual(self.tool("apply").returncode, 0)
+        # HEAD: the result tree on top of an unrelated root commit.
+        unrelated = s.git(self.repo, "commit-tree", project["inputTree"], "-m", "unrelated base")
+        foreign = s.git(self.repo, "commit-tree", project["resultTree"], "-p", unrelated, "-m", "foreign")
+        s.git(self.repo, "reset", "-q", "--soft", foreign)
+        self.assertFailsWith(self.tool("verify"), "neither the input nor its patch commit")
+        fake = s.git(self.repo, "commit-tree", project["resultTree"], "-p", self.input, "-m", "fake")
+        s.git(self.repo, "replace", foreign, fake)
+        self.assertEqual(s.git(self.repo, "rev-parse", "HEAD^1"), self.input)
+        self.assertFailsWith(self.tool("verify"), "neither the input nor its patch commit")
 
     def test_apply_needs_a_repo_checkout(self):
         shutil.rmtree(os.path.join(self.top, ".repo"))

@@ -38,20 +38,27 @@ include $(DEVICE_PATH)/sepolicy/fyt-variant.mk
 
 # ---- Generated placeholders ----------------------------------------------------------------------
 # Unknown partition numbers and sysfs paths are written as @GEN:<gate>:<key>@ and filled from gate
-# records. Any left in an installed file stops every build variant; there is no override.
-# grep exits 0 (placeholders found), 1 (none) or 2 (error: missing or unreadable input). Only 1
+# records. Any left in an installed or policy input stops every build variant; there is no override.
+# FYT_GEN_SCAN_CMD (fyt-options.mk) runs tools/check-inputs.py placeholders over the device's installed
+# inputs (rootdir, sepolicy, config.fs, overlay, permissions, VINTF files), the selected unit, the
+# kernel stage's modules/ and the android/ directory of every component in the build, following
+# symlinks. It exits 0 (none), 1 (placeholders found) or 2 (missing or unreadable input). Only 0
 # passes: a scan that could not read its inputs proves nothing. The exit status is the last word.
 # Host evaluators without $(shell) skip this; check-android-device.py scans installed inputs itself.
+ifndef FYT_GEN_SCAN_CMD
+  $(error sepolicy.mk: FYT_GEN_SCAN_CMD is not set (fyt-options.mk))
+endif
 ifeq ($(FYT_HAVE_SHELL),ok)
-FYT_GEN_SCAN := $(shell LC_ALL=C grep -rlE --exclude='*.md' --exclude='*.mk' \
-    '@GEN:[A-Z0-9-]+:[^@]+@' $(DEVICE_PATH)/rootdir $(DEVICE_PATH)/sepolicy $(DEVICE_PATH)/config.fs \
-    2>&1; echo "FYT_GEN_SCAN_STATUS=$$?")
+FYT_GEN_SCAN := $(shell $(FYT_GEN_SCAN_CMD) 2>&1; echo "FYT_GEN_SCAN_STATUS=$$?")
 FYT_GEN_SCAN_STATUS := $(lastword $(FYT_GEN_SCAN))
 FYT_GEN_PLACEHOLDER_FILES := $(filter-out FYT_GEN_SCAN_STATUS=%,$(FYT_GEN_SCAN))
-ifeq ($(FYT_GEN_SCAN_STATUS),FYT_GEN_SCAN_STATUS=0)
+# A command-line FYT_GEN_SCAN_STATUS=FYT_GEN_SCAN_STATUS=0 would otherwise stand in for the scan.
+$(foreach v,FYT_GEN_SCAN FYT_GEN_SCAN_STATUS FYT_GEN_PLACEHOLDER_FILES,\
+  $(call fyt-require-origin,$(v),file,set only by sepolicy.mk from the scan))
+ifeq ($(FYT_GEN_SCAN_STATUS),FYT_GEN_SCAN_STATUS=1)
   $(error sepolicy.mk: unresolved @GEN placeholders in: $(FYT_GEN_PLACEHOLDER_FILES) (see sepolicy/README.md §5))
 endif
-ifneq ($(FYT_GEN_SCAN_STATUS),FYT_GEN_SCAN_STATUS=1)
+ifneq ($(FYT_GEN_SCAN_STATUS),FYT_GEN_SCAN_STATUS=0)
   $(error sepolicy.mk: @GEN placeholder scan failed ($(FYT_GEN_SCAN_STATUS)): $(FYT_GEN_PLACEHOLDER_FILES))
 endif
 endif
@@ -94,7 +101,13 @@ else
 endif
 
 # CarPlay (SE-2): sepolicy/xcertplay/ is staged for review and in no build until SE-2 (sepolicy/xcertplay/README.md).
-ifneq ($(filter %/sepolicy/xcertplay/system_ext/private,$(SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS) $(SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS) $(BOARD_VENDOR_SEPOLICY_DIRS)),)
+# No policy directory list may name an xcertplay directory, in any spelling or at any depth.
+# BoardConfig.mk repeats this on the final lists and also checks real paths and file contents.
+FYT_POLICY_DIR_VARS := SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS BOARD_VENDOR_SEPOLICY_DIRS \
+    BOARD_ODM_SEPOLICY_DIRS BOARD_SEPOLICY_DIRS PRODUCT_PUBLIC_SEPOLICY_DIRS PRODUCT_PRIVATE_SEPOLICY_DIRS \
+    BOARD_PLAT_PUBLIC_SEPOLICY_DIR BOARD_PLAT_PRIVATE_SEPOLICY_DIR
+$(call fyt-require-origin,FYT_POLICY_DIR_VARS,file,set only by sepolicy.mk)
+ifneq ($(findstring xcertplay,$(foreach v,$(FYT_POLICY_DIR_VARS),$($(v)))),)
   $(error sepolicy.mk: xcertplay policy listed before SE-2)
 endif
 

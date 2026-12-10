@@ -185,6 +185,19 @@ $(error fyt: FM policy in BOARD_VENDOR_SEPOLICY_DIRS without FYT_WITH_FM_RADIO)
 endif
 endif
 
+# SE-2 (sepolicy/xcertplay/README.md): no CarPlay policy in any build, checked on the final directory
+# lists of every policy variable: no directory named or resolving to an xcertplay path, and no listed
+# directory whose files name the CarPlay domain, seinfo, signer or package (a copy of the gated files
+# under another name). fyt-options.mk already refuses FYT_WITH_XCERTPLAY := true.
+FYT_ALL_POLICY_DIRS := $(strip $(foreach v,$(FYT_POLICY_DIR_VARS),$($(v))))
+$(call fyt-require-origin,FYT_ALL_POLICY_DIRS,file,set only by BoardConfig.mk)
+ifneq ($(findstring xcertplay,$(FYT_ALL_POLICY_DIRS)),)
+$(error fyt: xcertplay policy listed before SE-2: $(FYT_ALL_POLICY_DIRS))
+endif
+ifeq ($(FYT_HAVE_SHELL),ok)
+$(call fyt-run-check,SE-2 xcertplay policy guard ($(FYT_XCERTPLAY_CHECK_CMD) <policy dirs>),$(FYT_XCERTPLAY_CHECK_CMD) $(FYT_ALL_POLICY_DIRS))
+endif
+
 # -----------------------------------------------------------------------------
 # Final product checks (PRODUCT_* are resolved before board config). Fail closed.
 # -----------------------------------------------------------------------------
@@ -250,6 +263,13 @@ else
 ifneq ($(filter $(FYT_LIBREHU_APP_MODULE),$(PRODUCT_PACKAGES)),)
 $(error fyt: $(FYT_LIBREHU_APP_MODULE) listed before PIN-1)
 endif
+endif
+
+# No CarPlay app before SE-2 (LibreHU-xcertplay-app, package org.librehu.carplay), from any makefile.
+FYT_CARPLAY_PACKAGES := $(strip $(foreach p,$(PRODUCT_PACKAGES),$(if $(findstring xcertplay,$(p))$(findstring carplay,$(p))$(findstring CarPlay,$(p))$(findstring Carplay,$(p)),$(p))))
+$(call fyt-require-origin,FYT_CARPLAY_PACKAGES,file,set only by BoardConfig.mk)
+ifneq ($(FYT_CARPLAY_PACKAGES),)
+$(error fyt: CarPlay package(s) listed before SE-2: $(FYT_CARPLAY_PACKAGES))
 endif
 
 # FM packages only with RD-1.

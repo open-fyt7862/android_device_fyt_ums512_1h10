@@ -57,4 +57,16 @@ fyt-options-snapshot = $(foreach v,$(1),[$(v)=$(strip $($(v)))])
 fyt-run-check = $(if $(1),$(if $(filter FYT_CHECK_OK,$(lastword $(shell $(2) >/dev/null 2>&1 && echo FYT_CHECK_OK))),,\
   $(error fyt: $(1) failed: $(shell $(2) 2>&1))))
 
+# $(call fyt-unit-name-residue,NAME): NAME with every [a-z0-9-] character removed; empty for a valid
+# unit name's character set (the length and leading/trailing '-' are checked by fyt-unit.mk).
+FYT_UNIT_NAME_CHARS := a b c d e f g h i j k l m n o p q r s t u v w x y z 0 1 2 3 4 5 6 7 8 9 -
+fyt-strip-chars = $(if $(2),$(call fyt-strip-chars,$(subst $(firstword $(2)),,$(1)),$(wordlist 2,$(words $(2)),$(2))),$(1))
+fyt-unit-name-residue = $(call fyt-strip-chars,$(1),$(FYT_UNIT_NAME_CHARS))
+
+# A command-line or environment definition of a helper (or of its character list) would win over the
+# definitions above and turn every check written with it into a no-op. Written without the helpers.
+$(foreach f,fyt-require-bool fyt-require-defined fyt-require-origin fyt-require-file fyt-require-dir \
+    fyt-require-empty fyt-streq fyt-options-snapshot fyt-run-check fyt-strip-chars fyt-unit-name-residue \
+    FYT_UNIT_NAME_CHARS,$(if $(filter-out file,$(origin $(f))),$(error fyt: helper $(f) has origin '$(origin $(f))'; only fyt-helpers.mk may define it)))
+
 endif # FYT_HELPERS_MK_INCLUDED

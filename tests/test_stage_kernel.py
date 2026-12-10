@@ -72,7 +72,7 @@ class StageKernelTest(StageCase):
         out = self.staged()
         with open(os.path.join(out, "fyt-kernel-stage.sha256"), encoding="utf-8") as source:
             lines = source.read().splitlines()
-        self.assertEqual(lines[0], "# fyt-kernel-stage 1")
+        self.assertEqual(lines[0], "# fyt-kernel-stage 2")
         self.assertIn("# unit %s" % s.UNIT, lines)
         self.assertIn("# dtb %s" % s.DTB_NAME, lines)
         for rel in ("tools/stage-kernel.py", "tools/gen-modules-rc.py", "tools/check-modules.py",
@@ -83,7 +83,14 @@ class StageKernelTest(StageCase):
         self.assertIn("# input %s build-provenance.txt" % s.sha256(self.inputs["provenance"]), lines)
         self.assertIn("# input %s modules.dep" % s.sha256(os.path.join(self.inputs["modules"], "modules.dep")), lines)
         self.assertIn("# release %s" % s.RELEASE, lines)
+        self.assertIn("# kernel-head %s" % s.KERNEL_HEAD, lines)
+        self.assertIn("# modules-head %s" % s.MODULES_HEAD, lines)
         self.assertIn("# image-length %d" % os.path.getsize(self.inputs["image"]), lines)
+        module_inputs = [line for line in lines if line.startswith("# module-input ")]
+        self.assertEqual(len(module_inputs), 5)
+        self.assertIn("# module-input %s extra/tp2850.ko" % s.sha256(self.inputs["module_paths"]["tp2850"]), lines)
+        self.assertIn("# module-input %s kernel/drivers/gpu/panfrost.ko"
+                      % s.sha256(self.inputs["module_paths"]["panfrost"]), lines)
         entries = [line for line in lines if not line.startswith("#")]
         self.assertEqual(entries, sorted(entries, key=lambda line: line.split("  ", 1)[1]))
         self.assertEqual(len(entries), 1 + 1 + 5 + 4)
@@ -129,7 +136,7 @@ class StageKernelTest(StageCase):
     def test_stage_refuses_bad_inputs_without_writing(self):
         out = os.path.join(self.tmp, "stage")
         wrong_name = s.write(os.path.join(self.tmp, "other.dtb"), b"\xd0\x0d\xfe\xed")
-        self.assertFailsWith(self.stage(out, dtb=wrong_name), "file name must be %s" % s.DTB_NAME)
+        self.assertFailsWith(self.stage(out, dtb=wrong_name), "dist/fyt/%s" % s.DTB_NAME)
         s.write(self.inputs["dtb"], b"not a dtb")
         self.assertFailsWith(self.stage(out), "not a flattened device tree")
         s.write(self.inputs["dtb"], b"\xd0\x0d\xfe\xed" + b"\1" * 60)
@@ -168,7 +175,7 @@ class SourceContractTest(StageCase):
     Each case was accepted before the source contract existed."""
 
     def write_result(self, text):
-        s.write(self.inputs["result"], text)
+        s.write_result(self.inputs, text)
 
     def result_text(self):
         with open(self.inputs["result"], encoding="utf-8") as source:
@@ -208,7 +215,7 @@ class SourceContractTest(StageCase):
                 (good.replace("kernel-release %s PASS\n" % s.RELEASE, ""), "kernel-release"),
                 (good.replace(s.sha256(self.inputs["image"]), "0" * 64), "--image is not the Image of --build-result"),
                 (good.replace(s.sha256(self.inputs["module_paths"]["tp2850"]), "0" * 64),
-                 "modules/tp2850.ko: sha256"),
+                 "tp2850.ko: sha256"),
                 (good.replace("result PASS\n", "module tp2850 MISSING\nresult PASS\n"), "failing line"),
                 (good.replace("k515 build result 1", "k515 build result 2"), "not a passing fyt build result")):
             with self.subTest(message=message):
@@ -220,8 +227,8 @@ class SourceContractTest(StageCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_result_module_must_be_staged(self):
-        text = self.result_text().replace("result PASS\n", "module extra_mod sha256 %s undefined 0\nresult PASS\n"
-                                          % ("4" * 64))
+        text = self.result_text().replace("result PASS\n", "module extra_mod sha256 %s undefined 0\n"
+                                          "module extra_mod unresolved 0\nresult PASS\n" % ("4" * 64))
         self.write_result(text)
         self.assertFailsWith(self.stage(os.path.join(self.tmp, "stage")), "names module extra_mod")
 
@@ -268,6 +275,174 @@ class SourceContractTest(StageCase):
             lines = source.read().splitlines(True)
         s.write(manifest, "".join(line for line in lines if not line.endswith(" build-result.txt\n")))
         self.assertFailsWith(self.verify(out), "input headers must name exactly")
+
+
+class ParentContractTest(StageCase):
+    """The parent's build-result PASS lines (k515-build-state.py names), its provenance and the one
+    workspace every input comes from. Each case was accepted before this contract."""
+
+    def result_text(self):
+        with open(self.inputs["result"], encoding="utf-8") as source:
+            return source.read()
+
+    def with_result(self, text):
+        s.write_result(self.inputs, text)
+        return self.stage(os.path.join(self.tmp, "stage"))
+
+    def test_every_required_pass_line_is_needed_once(self):
+        good = self.result_text()
+        for line, name in (("kernel-head %s" % s.KERNEL_HEAD, "kernel-head"),
+                           ("modules-head %s" % s.MODULES_HEAD, "modules-head"),
+                           ("build-identity build-user@build-host '#1 SMP PREEMPT Tue Sep 1 07:28:07 UTC 2026' PASS",
+                            "build-identity"),
+                           ("outside-out dirs 3 files 0 PASS", "outside-out"),
+                           ("sources-after-build PASS problems 0", "sources-after-build"),
+                           ("build-status PASS exit 0", "build-status"),
+                           ("prebuilts-manifest sha256 %s PASS" % ("6" * 64), "prebuilts-manifest"),
+                           ("modules-dep sha256 %s modules 5 PASS"
+                            % s.sha256(os.path.join(self.inputs["modules"], "modules.dep")), "modules-dep"),
+                           ("all-modules staged 5 dist 5 PASS", "all-modules"),
+                           ("mandatory %s PASS" % s.MANDATORY, "mandatory")):
+            with self.subTest(missing=name):
+                self.assertIn(line + "\n", good)
+                self.assertFailsWith(self.with_result(good.replace(line + "\n", "")), "needs exactly one '%s" % name)
+            with self.subTest(repeated=name):
+                self.assertFailsWith(self.with_result(good.replace(line + "\n", line + "\n" + line + "\n")),
+                                     "needs exactly one '%s" % name)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "stage")))
+
+    def test_failing_or_foreign_lines_are_refused(self):
+        good = self.result_text()
+        before_result = lambda extra: good.replace("result PASS\n", extra + "\nresult PASS\n")  # noqa: E731
+        cases = (
+            (good.replace("outside-out dirs 3 files 0 PASS", "outside-out dirs 3 files 1 FAIL"), "failing line"),
+            (before_result("outside-out file <workspace-parent>/external/x.o"), "not part of a passing"),
+            (good.replace("sources-after-build PASS problems 0", "sources-after-build FAIL problems 1"), "failing line"),
+            (before_result("after-build kernel tree changed"), "not part of a passing"),
+            (good.replace("build-status PASS exit 0", "build-status PASS exit 0\nheads FAIL (trees moved during the build)"),
+             "failing line"),
+            (good.replace("UTC 2026' PASS", "UTC 2026' FAIL"), "failing line"),
+            (good.replace("kernel-head " + s.KERNEL_HEAD, "kernel-head 1234"), "kernel-head"),
+            (good.replace("module tp2850 unresolved 0", "module tp2850 unresolved 2 a b"), "failing or repeated"),
+            (good.replace("module tp2850 unresolved 0\n", ""), "has no 'module tp2850 unresolved 0'"),
+            (before_result("module tp2850 touch-aod-symbols 1 x"), "not part of a passing"),
+            (before_result("modpost sample unresolved 1 sym"), "not part of a passing"),
+            (before_result("note this build was special"), "not part of a passing"),
+        )
+        for text, message in cases:
+            with self.subTest(message=message, text=text[-120:]):
+                self.assertFailsWith(self.with_result(text), message)
+        self.assertEqual(self.with_result(good).returncode, 0)
+
+    def test_provenance_names_one_real_workspace(self):
+        out = os.path.join(self.tmp, "stage")
+        workspace = self.inputs["workspace"]
+        good = s.provenance_text(self.inputs)
+        for text, message in (
+                (good.replace("workspace ", "space "), "exactly one 'workspace"),
+                (good.replace("workspace %s" % workspace, "workspace relative/dir"), "exactly one 'workspace"),
+                (good.replace("result PASS\n", "workspace %s\nresult PASS\n" % workspace), "exactly one 'workspace"),
+                (s.provenance_text(self.inputs, test_mode="1"), "test-mode 0"),
+                (good.replace("test-mode 0\n", ""), "test-mode 0"),
+                (s.provenance_text(self.inputs, workspace=os.path.join(self.tmp, "elsewhere")), "is not"),
+                (good.replace("result PASS\n", "result FAIL\n"), "last line must be 'result PASS'"),
+                (good.replace("result PASS\n", ""), "last line must be 'result PASS'"),
+                (good.replace("build-result sha256 ", "build-result sha256 x"), "build-result sha256"),
+                (good.replace("modules-dep sha256 ", "modules-dep: "), "modules-dep sha256")):
+            with self.subTest(message=message):
+                s.write(self.inputs["provenance"], text)
+                self.assertFailsWith(self.stage(out), message)
+        self.assertFalse(os.path.exists(out))
+
+    def test_provenance_records_this_result_and_modules_dep(self):
+        out = os.path.join(self.tmp, "stage")
+        # A result rewritten after the build: the provenance still records the old one.
+        stale = s.provenance_text(self.inputs).replace(s.sha256(self.inputs["result"]), "7" * 64)
+        s.write(self.inputs["provenance"], stale)
+        self.assertFailsWith(self.stage(out), "records build-result sha256 %s" % ("7" * 64))
+        dep = s.sha256(os.path.join(self.inputs["modules"], "modules.dep"))
+        s.write(self.inputs["provenance"], s.provenance_text(self.inputs).replace(
+            "modules-dep sha256 " + dep, "modules-dep sha256 " + "8" * 64))
+        self.assertFailsWith(self.stage(out), "records modules-dep sha256 %s" % ("8" * 64))
+        self.assertFalse(os.path.exists(out))
+
+    def test_result_binds_modules_dep_and_every_staged_module(self):
+        good = self.result_text()
+        dep_path = os.path.join(self.inputs["modules"], "modules.dep")
+        tp2850 = s.sha256(self.inputs["module_paths"]["tp2850"])
+        for text, message in (
+                (good.replace("modules-dep sha256 " + s.sha256(dep_path), "modules-dep sha256 " + "9" * 64),
+                 "--build-result records modules-dep"),
+                (good.replace("staged-module extra/tp2850.ko sha256 " + tp2850,
+                              "staged-module extra/tp2850.ko sha256 " + "a" * 64),
+                 "extra/tp2850.ko: sha256 %s, --build-result records staged-module" % tp2850),
+                (good.replace("staged-module extra/tp2850.ko", "staged-module extra/other.ko"),
+                 "name different modules (extra/other.ko, extra/tp2850.ko)"),
+                (good.replace("staged-module extra/tp2850.ko sha256 %s\n" % tp2850, ""),
+                 "modules-dep names 5 module(s), all-modules 5/5, but 4 staged-module line(s)"),
+                (good.replace("all-modules staged 5 dist 5", "all-modules staged 5 dist 6"), "all-modules 5/6"),
+                (good.replace(" outside-out sources-after-build PASS", " sources-after-build PASS"),
+                 "the mandatory line does not name outside-out"),
+                (good.replace("staged-module extra/tp2850.ko", "staged-module ../tp2850.ko"), "bad or repeated"),
+                (good.replace("result PASS\n", "staged-module kernel/drivers/unlisted.ko sha256 %s unlisted FAIL\n"
+                              "result PASS\n" % ("b" * 64)), "failing line"),
+                (good.replace("result PASS\n", "staged-module-name tp2850.ko DUPLICATE\nresult PASS\n"),
+                 "failing line"),
+                (good.replace("result PASS\n", "all-modules differs tp2850.ko FAIL\nresult PASS\n"), "failing line")):
+            with self.subTest(message=message):
+                self.assertFailsWith(self.with_result(text), message)
+        self.assertEqual(self.with_result(good).returncode, 0)
+
+    def test_inputs_must_come_from_the_same_dist_and_out(self):
+        out = os.path.join(self.tmp, "stage")
+        copy_dir = os.path.join(self.tmp, "copies")
+        os.makedirs(copy_dir)
+        image = shutil.copyfile(self.inputs["image"], os.path.join(copy_dir, "Image"))
+        self.assertFailsWith(self.stage(out, image=image), "--image %s is not" % image)
+        dtb = shutil.copyfile(self.inputs["dtb"], os.path.join(copy_dir, s.DTB_NAME))
+        self.assertFailsWith(self.stage(out, dtb=dtb), "--dtb %s is not" % dtb)
+        linked = os.path.join(self.inputs["dist"], "other.dtb")
+        os.link(self.inputs["dtb"], linked)
+        self.assertFailsWith(self.stage(out, dtb=linked), "file name must be %s" % s.DTB_NAME)
+        # A second build's OUT with the same release: same tail, other workspace.
+        other = s.make_kernel_inputs(os.path.join(self.tmp, "other-build"))
+        self.assertFailsWith(self.stage(out, modules_dir=other["modules"]), "--modules-dir")
+        self.assertFalse(os.path.exists(out))
+
+    def test_out_kernel_release_must_match(self):
+        out = os.path.join(self.tmp, "stage")
+        s.write(self.inputs["kernel_release"], "5.15.148-other\n")
+        self.assertFailsWith(self.stage(out), "records kernel-release %s" % s.RELEASE)
+        os.unlink(self.inputs["kernel_release"])
+        self.assertFailsWith(self.stage(out), "kernel.release")
+        self.assertFalse(os.path.exists(out))
+
+    def test_every_module_in_the_staging_dir_is_named_by_modules_dep(self):
+        s.write(os.path.join(self.inputs["modules"], "extra", "unlisted.ko"), s.make_ko("unlisted"))
+        self.assertFailsWith(self.stage(os.path.join(self.tmp, "stage")),
+                             "extra/unlisted.ko is not named by modules.dep")
+
+    def edit_manifest(self, out, old, new):
+        manifest = os.path.join(out, "fyt-kernel-stage.sha256")
+        with open(manifest, encoding="utf-8") as source:
+            text = source.read()
+        self.assertIn(old, text)
+        s.write(manifest, text.replace(old, new, 1))
+
+    def test_verify_binds_module_inputs_and_heads(self):
+        out = self.staged()
+        digest = s.sha256(self.inputs["module_paths"]["tp2850"])
+        self.edit_manifest(out, "# module-input %s extra/tp2850.ko\n" % digest, "")
+        self.assertFailsWith(self.verify(out), "module-input lines do not match the staged modules (tp2850.ko)")
+        out = self.staged("two")
+        self.edit_manifest(out, "# module-input %s" % digest, "# module-input %s" % ("0" * 64))
+        self.assertFailsWith(self.verify(out), "module-input lines do not match")
+        out = self.staged("three")
+        self.edit_manifest(out, "# kernel-head %s\n" % s.KERNEL_HEAD, "")
+        self.assertFailsWith(self.verify(out), "needs exactly one kernel-head header")
+        out = self.staged("four")
+        self.edit_manifest(out, "# fyt-kernel-stage 2", "# fyt-kernel-stage 1")
+        self.assertFailsWith(self.verify(out), "first line must be '# fyt-kernel-stage 2'")
 
 
 if __name__ == "__main__":

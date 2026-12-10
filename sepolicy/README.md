@@ -19,7 +19,7 @@ Nothing here has been built or booted; AV-5 is the real policy check.
 | `sepolicy/system_ext/public/` | `SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS` | `librehu_app`, `i2c4_device`, `fyt_mfi_i2c_device`, `sysfs_librehu_board` |
 | `sepolicy/system_ext/private/` | `SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS` | `librehu_app` rules; `seapp_contexts` without an active line |
 | `sepolicy/librehu/system_ext/private/` | only with `FYT_WITH_LIBREHU_SERVICE := true` (PIN-1) | the `librehu_app` seapp line |
-| `sepolicy/xcertplay/system_ext/private/` | in no build until SE-2 (`sepolicy.mk` refuses it) | `xcertplay_app` type and rules, signer-bound seapp line, `mac_permissions.xml`, `keys.conf` ([`xcertplay/README.md`](xcertplay/README.md)) |
+| `sepolicy/xcertplay/system_ext/private/` | in no build until SE-2 (`sepolicy.mk` and `BoardConfig.mk` refuse it) | `xcertplay_app` type and rules, signer-bound seapp line, `mac_permissions.xml`, `keys.conf` ([`xcertplay/README.md`](xcertplay/README.md)) |
 | `sepolicy/vendor/` | `BOARD_VENDOR_SEPOLICY_DIRS` | vendor types, helper domains, AOSP-domain grants, contexts, §4.5 neverallows |
 | `sepolicy/vendor-bt-path-b/` | only with `BOARD_BT_PATH_B := true` | `bt_power` write |
 
@@ -75,9 +75,12 @@ have no such line), and the default binary is built without the bridge release.
 ## 4. Offline checks (run from this device directory)
 
 ```sh
-# Placeholders left (must print nothing and exit 1 before any build; sepolicy.mk enforces the same rule
-# and also stops on exit 2, a scan that could not read its inputs)
-grep -rnE --exclude='*.md' --exclude='*.mk' '@GEN:[A-Z0-9-]+:[^@]+@' rootdir sepolicy config.fs
+# Placeholders left in the device's own inputs (must print nothing and exit 0 before any build).
+# sepolicy.mk runs the same tool over these, the selected unit, the kernel stage's modules/ and every
+# component's android/ directory, follows symlinks, and also stops on exit 2 (a scan that could not
+# read its inputs)
+python3 tools/check-inputs.py placeholders rootdir sepolicy config.fs overlay permissions manifest.xml \
+    framework_compatibility_matrix.xml units/<unit>
 # Default build: no restart-bridge or force_ro writes, no unbounded waits in the board .rc (V-IN-02 subset)
 grep -nE '^\s*(wait_for_prop|wait |exec)|^on property:|^\s*write .*(wake_lock|wake_unlock|force_ro)' rootdir/etc/init/hw/*.rc
 ```
@@ -101,7 +104,11 @@ references and does not declare is an AOSP android15-release type.
 ## 5. Generated placeholders
 
 Unknown values are written as `@GEN:<gate>:<key>@` and filled from the gate's record; nothing is guessed.
-While one remains, `sepolicy.mk` stops every build variant (no override), and V-IN-03 fails.
+While one remains, `sepolicy.mk` stops every build variant (no override), and V-IN-03 fails. The scan
+(`tools/check-inputs.py placeholders`, roots in `FYT_GEN_SCAN_ROOTS` of `fyt-options.mk`) covers every
+installed device input (rootdir, sepolicy, config.fs, overlay, permissions, the VINTF files), the selected
+`units/<unit>/`, the kernel stage's `modules/` and the `android/` directory of every component in the
+build, `.mk` files included and only `*.md` excluded; symlinks are followed and a dangling one fails.
 
 | Key | Files | Filled from |
 |---|---|---|

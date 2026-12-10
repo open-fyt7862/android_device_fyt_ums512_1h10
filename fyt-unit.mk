@@ -5,10 +5,13 @@
 #              environment, fyt-config.mk. fyt-config.local.mk is never included: it is read by
 #              tools/fyt-local-config.py, which accepts exactly one `FYT_UNIT := <unit>` line (plus
 #              comments and blank lines) and refuses anything else, so the file can choose only the unit.
+#              Whatever the source, FYT_UNIT must be a plain unit name (below) before it is used.
 #   candidate, release
 #              FYT_UNIT is FYT_BUILD_UNIT from fyt-build.mk. fyt-config.local.mk must not exist,
 #              FYT_UNIT must not come from the environment or command line, and every
-#              FYT_RECORDED_OPTIONS value must equal its FYT_BUILD_GATE_<switch> record.
+#              FYT_RECORDED_OPTIONS value must equal its FYT_BUILD_GATE_<switch> record. fyt-options.mk
+#              then requires clean device and vendor checkouts of the commits the tree's one release
+#              manifest pins (tools/release-manifest.py check-tree).
 $(if $(filter-out undefined file,$(origin FYT_UNIT_LOADED)),$(error fyt: include guard FYT_UNIT_LOADED has origin '$(origin FYT_UNIT_LOADED)'; only fyt-unit.mk may set it))
 ifndef FYT_UNIT_LOADED
 FYT_UNIT_LOADED := true
@@ -45,6 +48,11 @@ fyt-check-recorded-options = $(foreach v,$(FYT_RECORDED_OPTIONS),$(call fyt-chec
 FYT_CONFIG_LOCAL_MK := $(FYT_DEVICE_PATH)/fyt-config.local.mk
 FYT_LOCAL_CONFIG_TOOL := $(FYT_DEVICE_PATH)/tools/fyt-local-config.py
 FYT_BUILD_RECORD_VARS := FYT_BUILD_UNIT $(addprefix FYT_BUILD_GATE_,$(FYT_RECORDED_OPTIONS))
+# A command-line value would win over each := above (an empty FYT_RECORDED_OPTIONS would skip every
+# candidate/release record check), so all of them must come from this file.
+$(foreach v,FYT_BOOL_OPTIONS FYT_LIST_OPTIONS FYT_RECORDED_OPTIONS fyt-check-recorded-option \
+    fyt-check-recorded-options FYT_CONFIG_LOCAL_MK FYT_LOCAL_CONFIG_TOOL FYT_BUILD_RECORD_VARS,\
+  $(call fyt-require-origin,$(v),file,set only by fyt-unit.mk))
 
 include $(FYT_DEVICE_PATH)/fyt-build.mk
 $(call fyt-require-origin,FYT_BUILD_KIND,override,set only by fyt-build.mk with override :=)
@@ -60,6 +68,7 @@ ifeq ($(FYT_HAVE_SHELL),ok)
 $(call fyt-require-file,$(FYT_LOCAL_CONFIG_TOOL),fyt-config.local.mk parser)
 # Prints the unit on success, or the reason and no FYT_LOCAL_CONFIG_OK marker on failure.
 FYT_LOCAL_CONFIG_RESULT := $(shell python3 $(FYT_LOCAL_CONFIG_TOOL) $(FYT_CONFIG_LOCAL_MK) 2>&1 && echo FYT_LOCAL_CONFIG_OK)
+$(call fyt-require-origin,FYT_LOCAL_CONFIG_RESULT,file,set only by fyt-unit.mk from tools/fyt-local-config.py)
 ifneq ($(lastword $(FYT_LOCAL_CONFIG_RESULT)),FYT_LOCAL_CONFIG_OK)
 $(error fyt: $(FYT_CONFIG_LOCAL_MK) may set only FYT_UNIT: $(FYT_LOCAL_CONFIG_RESULT))
 endif
@@ -88,7 +97,20 @@ endif
 ifneq ($(words $(FYT_UNIT)),1)
 $(error fyt: FYT_UNIT must be exactly one unit name, got '$(FYT_UNIT)')
 endif
+# Every source of FYT_UNIT (command line, environment, local file, default): it names a directory under
+# units/ and the vendor unit, so it is a plain name of 1-63 characters [a-z0-9-] that neither starts nor
+# ends with '-' (the unit-name rule of tools/stage-kernel.py and tools/release-manifest.py). Anything
+# else (a path, '..', a wildcard, a make or shell metacharacter) stops here, before any use.
+ifneq ($(call fyt-unit-name-residue,$(FYT_UNIT))$(filter -% %-,$(FYT_UNIT)),)
+$(error fyt: FYT_UNIT '$(FYT_UNIT)' is not a unit name: use only a-z, 0-9 and '-', not first or last)
+endif
+ifeq ($(FYT_HAVE_SHELL),ok)
+ifneq ($(shell test $$(printf '%s' '$(FYT_UNIT)' | wc -c) -le 63 && echo ok),ok)
+$(error fyt: FYT_UNIT '$(FYT_UNIT)' is longer than 63 characters)
+endif
+endif
 FYT_UNIT_DIR := $(FYT_DEVICE_PATH)/units/$(FYT_UNIT)
+$(call fyt-require-origin,FYT_UNIT_DIR,file,set only by fyt-unit.mk)
 ifeq ($(wildcard $(FYT_UNIT_DIR)/unit.mk),)
 $(error FYT_UNIT '$(FYT_UNIT)' not found; expected $(FYT_UNIT_DIR)/unit.mk)
 endif

@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 import json  # noqa: E402
 import os  # noqa: E402
 import shutil  # noqa: E402
+import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
@@ -42,6 +43,11 @@ override FYT_BUILD_GATE_FYT_PB1_MESA := aosp
 override FYT_BUILD_GATE_FYT_FM_HAL_DIR :=
 override FYT_BUILD_GATE_FYT_FM_PACKAGES :=
 """
+
+
+def read(path, mode="r"):
+    with open(path, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as source:
+        return source.read()
 
 
 def find_vendor_repo():
@@ -100,6 +106,15 @@ class MakeGateBase(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout[-2000:])
         self.assertIn(message, result.stderr)
 
+    def candidate(self, kind="candidate", **replace):
+        """A candidate/release commit of the device and vendor projects, pinned by the tree's one
+        release manifest (tools/release-manifest.py check-tree)."""
+        text = CANDIDATE_BUILD_MK.format(kind=kind)
+        for old, new in replace.items():
+            text = text.replace(old, new)
+        s.write(self.path(DEV, "fyt-build.mk"), text)
+        return s.commit_sources(self.top, kind)
+
 
 class MakeGateTest(MakeGateBase):
     # -- default developer configuration ---------------------------------------------------------
@@ -118,7 +133,7 @@ class MakeGateTest(MakeGateBase):
 
     def test_vendor_verifier_gets_the_exact_interface(self):
         self.assertPasses(self.make()[0])
-        with open(self.path(VENDOR, "calls.log"), encoding="utf-8") as log:
+        with open(self.path("verify-calls.log"), encoding="utf-8") as log:
             calls = log.read().splitlines()
         self.assertTrue(calls)
         self.assertEqual(set(calls), {"--unit %s --bluetooth-path-a --stock-build 35420" % s.UNIT})
@@ -202,12 +217,6 @@ class MakeGateTest(MakeGateBase):
         with open(self.path(DEV, "fyt-build.mk"), "a", encoding="utf-8") as out:
             out.write("override FYT_BUILD_UNIT := %s\n" % s.UNIT)
         self.assertFails(self.make()[0], "only candidate or release commits record it")
-
-    def candidate(self, kind="candidate", **replace):
-        text = CANDIDATE_BUILD_MK.format(kind=kind)
-        for old, new in replace.items():
-            text = text.replace(old, new)
-        s.write(self.path(DEV, "fyt-build.mk"), text)
 
     def test_candidate_fixes_unit_and_gate_values(self):
         self.candidate()
@@ -375,6 +384,264 @@ class BypassRegressionTest(MakeGateBase):
         contract = dict(s.VENDOR_CONTRACT, arguments=["--unit", "<unit>", "--stock-build", "<value>"])
         s.write(self.path(VENDOR, "verifier-contract.json"), json.dumps(contract))
         self.assertFails(self.make()[0], "this device tree calls the verifier as")
+
+
+class FinalReviewRegressionTest(MakeGateBase):
+    """Each case passed configuration before the final-review fixes; all must now fail closed."""
+
+    ADAPTERS = os.path.join("vendor", "librehu", "reversecam", "android", "reversecam-adapters.mk")
+
+    # -- reverse-camera adapter contract ------------------------------------------------------------
+
+    def test_adapter_guard_and_outputs_cannot_come_from_outside(self):
+        for how, var, origin in (
+                ({"env": {"REVERSECAM_ADAPTERS_MK_INCLUDED": "true"}}, "REVERSECAM_ADAPTERS_MK_INCLUDED", "environment"),
+                ({"args": ("REVERSECAM_ADAPTERS_MK_INCLUDED=true",)}, "REVERSECAM_ADAPTERS_MK_INCLUDED", "command line"),
+                ({"env": {"REVERSECAM_ADAPTER_PACKAGES": "vendor.librehu.reversecam-service_dcam"}},
+                 "REVERSECAM_ADAPTER_PACKAGES", "environment"),
+                ({"env": {"REVERSECAM_CAPTURE_ADAPTER_MODULE": "nothing"}},
+                 "REVERSECAM_CAPTURE_ADAPTER_MODULE", "environment"),
+                ({"env": {"REVERSECAM_ADAPTER_MODULES_DEFINED": "reverseview_sf"}},
+                 "REVERSECAM_ADAPTER_MODULES_DEFINED", "environment"),
+                ({"args": ("REVERSECAM_ADAPTER_PACKAGES=reverseview_sf",)}, "REVERSECAM_ADAPTER_PACKAGES",
+                 "command line"),
+                ({"args": ("REVERSECAM_GATE_CAPTURE=true",)}, "REVERSECAM_GATE_CAPTURE", "command line"),
+                ({"args": ("-e",), "env": {"REVERSECAM_GATE_DISPLAY": "true"}}, "REVERSECAM_GATE_DISPLAY",
+                 "environment override"),
+                ({"args": ("FYT_REVERSECAM_DIR=elsewhere",)}, "FYT_REVERSECAM_DIR", "command line"),
+                ({"args": ("FYT_LOCATION_VARS=",)}, "FYT_LOCATION_VARS", "command line"),
+                ({"args": ("FYT_REVERSECAM_PRESET_VARS=",)}, "FYT_REVERSECAM_PRESET_VARS", "command line")):
+            with self.subTest(var=var, origin=origin):
+                self.assertFails(self.make(**how)[0], "%s has origin '%s'" % (var, origin))
+
+    def test_adapter_outputs_must_be_set_and_match_the_gates(self):
+        text = s.ADAPTERS_MK.replace("REVERSECAM_ADAPTER_PACKAGES :=", "REVERSECAM_ADAPTER_PACKAGES := reverseview_sf")
+        s.write(self.path(self.ADAPTERS), text)
+        self.assertFails(self.make()[0], "is not the variant list of the true reverse-camera gates")
+        s.write(self.path(self.ADAPTERS), s.ADAPTERS_MK.replace("REVERSECAM_DISPLAY_ADAPTER_MODULE := reverseview_sf\n", ""))
+        self.assertFails(self.make()[0], "REVERSECAM_DISPLAY_ADAPTER_MODULE has origin 'undefined'")
+        s.write(self.path(self.ADAPTERS), s.ADAPTERS_MK + "REVERSECAM_GATE_DISPLAY := true\n")
+        self.assertFails(self.make()[0], "changed the REVERSECAM_GATE_* inputs")
+
+    # -- checks cannot be switched off from the command line --------------------------------------
+
+    def test_check_lists_and_helpers_cannot_be_replaced(self):
+        for var, message in (("fyt-require-origin", "helper fyt-require-origin has origin 'command line'"),
+                             ("fyt-run-check", "helper fyt-run-check has origin 'command line'"),
+                             ("FYT_UNIT_NAME_CHARS", "helper FYT_UNIT_NAME_CHARS has origin 'command line'"),
+                             ("FYT_FILE_ORIGIN_VARS", "FYT_FILE_ORIGIN_VARS has origin 'command line'"),
+                             ("FYT_RECORDED_OPTIONS", "FYT_RECORDED_OPTIONS has origin 'command line'"),
+                             ("FYT_GEN_SCAN_CMD", "FYT_GEN_SCAN_CMD has origin 'command line'"),
+                             ("FYT_SOURCE_COMMITS_CMD", "FYT_SOURCE_COMMITS_CMD has origin 'command line'"),
+                             ("FYT_GEN_SCAN_STATUS", "FYT_GEN_SCAN_STATUS has origin 'command line'"),
+                             ("FYT_POLICY_DIR_VARS", "FYT_POLICY_DIR_VARS has origin 'command line'"),
+                             ("FYT_ALL_POLICY_DIRS", "FYT_ALL_POLICY_DIRS has origin 'command line'"),
+                             ("FYT_CARPLAY_PACKAGES", "FYT_CARPLAY_PACKAGES has origin 'command line'")):
+            with self.subTest(var=var):
+                self.assertFails(self.make(args=(var + "=",))[0], message)
+
+    # -- developer FYT_UNIT -----------------------------------------------------------------------
+
+    def test_developer_unit_must_be_a_plain_name(self):
+        for unit in ("../joying-jy-tq160n4g-1", "units/x", "Joying", "a,b", "-unit", "unit-", "a*", "a$$b",
+                     "a'b", "x" * 64):
+            with self.subTest(unit=unit):
+                message = "longer than 63" if len(unit) > 63 else "is not a unit name"
+                self.assertFails(self.make(env={"FYT_UNIT": unit})[0], message)
+                self.assertFails(self.make(args=("FYT_UNIT=" + unit,))[0], message)
+
+    # -- @GEN placeholder scan coverage -----------------------------------------------------------
+
+    def test_placeholder_scan_covers_every_installed_and_component_input(self):
+        placeholder = "@GEN:S-1:mmcblk0p:prodnv@\n"
+        for rel in (os.path.join(DEV, "overlay", "frameworks", "base", "extra.xml"),
+                    os.path.join(DEV, "permissions", "extra.xml"),
+                    os.path.join(DEV, "units", s.UNIT, "extra.prop"),
+                    os.path.join(DEV, "manifest.xml"),
+                    os.path.join(DEV, "sepolicy", "vendor", "extra.mk"),
+                    os.path.join("vendor", "librehu", "reversecam", "android", "hal", "reversecam.rc"),
+                    os.path.join("vendor", "librehu", "fyt-audio-hal", "android", "audio.xml")):
+            with self.subTest(rel=rel):
+                path = self.path(rel)
+                before = read(path, "rb") if os.path.exists(path) else None
+                with open(path, "a", encoding="utf-8") as out:
+                    out.write(placeholder)
+                result, _ = self.make()
+                self.assertFails(result, "unresolved @GEN placeholders")
+                self.assertIn(os.path.basename(rel), result.stderr)
+                if before is None:
+                    os.unlink(path)
+                else:
+                    s.write(path, before)
+        self.assertPasses(self.make()[0])
+
+    def test_placeholder_scan_follows_symlinks_and_refuses_dangling_ones(self):
+        outside = s.write(self.path("outside", "fstab.extra"), "@GEN:FS-2:usb_host_sysfs_glob@ auto\n")
+        link = self.path(DEV, "rootdir", "etc", "fstab.extra")
+        os.symlink(outside, link)
+        self.assertFails(self.make()[0], "unresolved @GEN placeholders")
+        os.unlink(link)
+        os.symlink(self.path("outside", "missing"), link)
+        self.assertFails(self.make()[0], "@GEN placeholder scan failed")
+        os.unlink(link)
+        s.write(self.path(DEV, "rootdir", "NOTES.md"), "@GEN:S-1:mmcblk0p:prodnv@ is documented here\n")
+        self.assertPasses(self.make()[0])
+
+    # -- SE-2 xcertplay guard ---------------------------------------------------------------------
+
+    def product_append(self, text):
+        with open(self.path(DEV, "lineage_ums512_1h10.mk"), "a", encoding="utf-8") as out:
+            out.write(text)
+
+    def test_xcertplay_policy_in_any_list_or_spelling_is_refused(self):
+        for line in ("BOARD_VENDOR_SEPOLICY_DIRS += device/fyt/ums512_1h10/sepolicy/xcertplay/system_ext/private\n",
+                     "SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += device/fyt/ums512_1h10/sepolicy/xcertplay\n",
+                     "PRODUCT_PRIVATE_SEPOLICY_DIRS += device/fyt/ums512_1h10/sepolicy/xcertplay/system_ext/private/\n",
+                     "BOARD_SEPOLICY_DIRS += device/fyt/ums512_1h10/sepolicy/./xcertplay/system_ext/private\n"):
+            with self.subTest(line=line):
+                original = read(self.path(DEV, "lineage_ums512_1h10.mk"))
+                self.product_append(line)
+                self.assertFails(self.make()[0], "xcertplay policy listed before SE-2")
+                s.write(self.path(DEV, "lineage_ums512_1h10.mk"), original)
+
+    def test_xcertplay_policy_under_another_name_is_refused(self):
+        os.symlink("xcertplay/system_ext/private", self.path(DEV, "sepolicy", "carplay"))
+        self.product_append("BOARD_VENDOR_SEPOLICY_DIRS += device/fyt/ums512_1h10/sepolicy/carplay\n")
+        result, _ = self.make()
+        self.assertFails(result, "SE-2 xcertplay policy guard")
+        self.assertIn("resolves to", result.stderr)
+        os.unlink(self.path(DEV, "sepolicy", "carplay"))
+        shutil.copytree(self.path(DEV, "sepolicy", "xcertplay", "system_ext", "private"),
+                        self.path(DEV, "sepolicy", "carplay"))
+        result, _ = self.make()
+        self.assertFails(result, "SE-2 xcertplay policy guard")
+        self.assertIn("names the SE-2 CarPlay domain", result.stderr)
+
+    def test_carplay_package_is_refused(self):
+        for package in ("LibreHU-xcertplay-app", "LibreHuCarPlay", "org.librehu.carplay"):
+            with self.subTest(package=package):
+                original = read(self.path(DEV, "lineage_ums512_1h10.mk"))
+                self.product_append("PRODUCT_PACKAGES += %s\n" % package)
+                self.assertFails(self.make()[0], "CarPlay package(s) listed before SE-2")
+                s.write(self.path(DEV, "lineage_ums512_1h10.mk"), original)
+
+    # -- candidate/release: clean exact device and vendor commits ---------------------------------
+
+    def test_candidate_needs_clean_pinned_device_and_vendor(self):
+        heads = self.candidate()
+        self.assertPasses(self.make()[0])
+        s.write(self.path(DEV, "BoardConfig.mk"), read(self.path(DEV, "BoardConfig.mk")) + "# local\n")
+        result, _ = self.make()
+        self.assertFails(result, "candidate source commits")
+        self.assertIn("working tree differs from the index", result.stderr)
+        s.git(self.path(DEV), "checkout", "-q", "--", "BoardConfig.mk")
+        s.write(self.path(VENDOR, "units", s.UNIT, "notes.txt"), "x\n")
+        self.assertFails(self.make()[0], "untracked or ignored files: units/%s/notes.txt" % s.UNIT)
+        os.unlink(self.path(VENDOR, "units", s.UNIT, "notes.txt"))
+        s.write(self.path(DEV, "tools", "__pycache__", "x.pyc"), "x")
+        self.assertFails(self.make()[0], "untracked or ignored files: tools/__pycache__/x.pyc")
+        shutil.rmtree(self.path(DEV, "tools", "__pycache__"))
+        s.write(self.path(DEV, "README.md"), "moved\n")
+        s.git(self.path(DEV), "commit", "-q", "-am", "unpinned")
+        self.assertFails(self.make()[0], "device/fyt/ums512_1h10 is at")
+        s.git(self.path(DEV), "reset", "-q", "--hard", heads["device/fyt/ums512_1h10"])
+        os.unlink(self.path(".repo", "local_manifests", "fyt-release.xml"))
+        self.assertFails(self.make()[0], "local_manifests")
+
+    def test_developer_build_needs_no_release_manifest(self):
+        self.assertFalse(os.path.exists(self.path(".repo", "local_manifests")))
+        self.assertPasses(self.make()[0])
+
+
+class AndroidMkTest(MakeGateBase):
+    """Android.mk and fyt-bootimg.mk rules: the PB-1 image refusal and the build-time kernel-stage recheck."""
+
+    DRIVER = """\
+PRODUCT_OUT := out/target/product/ums512_1h10
+TARGET_OUT_VENDOR := $(PRODUCT_OUT)/vendor
+TARGET_DEVICE := ums512_1h10
+my-dir = $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
+intermediates-dir-for = out/target/product/ums512_1h10/obj/$(1)/$(2)_intermediates
+pretty = @echo $(1)
+.DEFAULT_GOAL := droid
+include driver.mk
+include device/fyt/ums512_1h10/Android.mk
+INSTALLED_KERNEL_TARGET := $(PRODUCT_OUT)/kernel
+INSTALLED_RAMDISK_TARGET := $(PRODUCT_OUT)/ramdisk.img
+INSTALLED_BOOTIMAGE_TARGET := $(PRODUCT_OUT)/boot.img
+PLATFORM_VERSION_LAST_STABLE := 15
+PLATFORM_SECURITY_PATCH := 2026-12-05
+include device/fyt/ums512_1h10/fyt-bootimg.mk
+$(INSTALLED_KERNEL_TARGET) $(INSTALLED_RAMDISK_TARGET):
+\t@mkdir -p $(dir $@) && touch $@
+.PHONY: droid nothing
+droid:
+nothing:
+"""
+
+    def setUp(self):
+        super().setUp()
+        s.write(self.path("android.mk"), self.DRIVER)
+
+    def run_goal(self, *goals, dry=False):
+        """make -f android.mk GOAL... (an argument with '=' is a command-line variable)."""
+        command = ["make", "-C", self.top, "-f", "android.mk", "TARGET_BUILD_VARIANT=userdebug"]
+        command += ["-n"] if dry else []
+        return subprocess.run(command + list(goals), capture_output=True, text=True, env=s.clean_env())
+
+    def panfrost(self):
+        self.edit(os.path.join(DEV, "lineage_ums512_1h10.mk"), "FYT_PB1_MESA := aosp", "FYT_PB1_MESA := panfrost")
+        s.write(self.path("external", "mesa3d-panfrost", "android", "Android.mk"), "# freedesktop stub\n")
+
+    def test_aosp_mesa_allows_only_m_nothing(self):
+        result = self.run_goal("nothing")
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        for goal in ("droid", "systemimage", "vendorimage", "bootimage", "superimage", "dist_files",
+                     "out/target/product/ums512_1h10/vendor.img", "out/target/product/ums512_1h10/boot.img"):
+            with self.subTest(goal=goal):
+                result = self.run_goal(goal)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("only the pre-product `m nothing` route is allowed", result.stderr)
+        # No goal: the default droid goal reaches the refusal rule.
+        result = self.run_goal()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("only the pre-product `m nothing` route is allowed", result.stderr)
+
+    def test_refusal_and_recheck_lists_cannot_be_replaced(self):
+        for var in ("FYT_PB1_REFUSED_GOALS", "FYT_PB1_REFUSE", "FYT_KERNEL_STAGE_INSTALLED", "FYT_ANDROID_MK_VARS"):
+            with self.subTest(var=var):
+                result = self.run_goal("nothing", var + "=")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("%s has origin 'command line'" % var, result.stderr)
+
+    def test_panfrost_mesa_lifts_the_image_refusal(self):
+        self.panfrost()
+        for goal in ("nothing", "droid"):
+            with self.subTest(goal=goal):
+                result = self.run_goal(goal)
+                self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+
+    def test_boot_image_recipe_refuses_aosp_mesa(self):
+        # The recipe check holds even if Android.mk were not read (it is in fyt-bootimg.mk itself).
+        result = self.run_goal("out/target/product/ums512_1h10/boot.img", dry=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.panfrost()
+        dry = self.run_goal("out/target/product/ums512_1h10/boot.img", dry=True)
+        self.assertIn('if [ "panfrost" != panfrost ]', dry.stdout)
+        self.assertIn("no boot image before PB-1", dry.stdout)
+
+    def test_installed_kernel_stage_files_recheck_the_stage(self):
+        vendor = "out/target/product/ums512_1h10/vendor"
+        for goal in (vendor + "/lib/modules/m1.list", vendor + "/lib/modules/panfrost.ko",
+                     vendor + "/etc/init/fyt.modules.rc"):
+            with self.subTest(goal=goal):
+                dry = self.run_goal(goal, dry=True)
+                self.assertEqual(dry.returncode, 0, dry.stderr[-2000:])
+                self.assertIn("stage-kernel.py verify --stage device/fyt/ums512_1h10-kernel", dry.stdout)
+        result = self.run_goal(vendor + "/lib/modules/m1.list")
+        self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+        self.assertTrue(os.path.exists(self.path(
+            "out/target/product/ums512_1h10/obj/PACKAGING/fyt_kernel_stage_intermediates/verified.stamp")))
 
 
 class OptionsOnlyTest(unittest.TestCase):

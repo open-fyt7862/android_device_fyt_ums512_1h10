@@ -26,6 +26,19 @@ any PB-1 experiment the release uses, and nothing else may name a branch or tag.
   release-manifest.py check-snapshot --release FILE --snapshot FILE
       FILE from `repo manifest -r` (gate AV-PIN1): every project has a full commit, and every project
       of the release manifest appears at the same path with the same commit.
+  release-manifest.py check-tree --top TOP --unit UNIT
+      Run by fyt-options.mk for every candidate or release build. TOP/.repo/local_manifests/ holds
+      exactly one manifest, which passes `check`; the device and vendor projects are each at exactly
+      the commit it pins, with index == HEAD, working tree == index, no unmerged, skip-worktree or
+      assume-unchanged entry and no untracked or ignored file (the vendor project may hold its private
+      bytes under units/UNIT/proprietary/, which verify-files.py hashes); and the device commit records
+      FYT_BUILD_UNIT UNIT.
+
+`generate` first checks that this file and tools/check-stock-files.py (which it loads) are byte-equal to
+the device commit's own copies, so a release is written by the logic of the commit it releases; the
+header records both hashes. Every git call runs with --no-replace-objects, reads blobs with
+`git cat-file`, and ignores the caller's GIT_DIR, index, object-directory, namespace, replace-ref and
+config-injection variables.
 
 LINEAGE_MANIFEST_COMMIT is the LineageOS/android commit both developer and release trees are
 initialised from (manifests/README.md). Exit status: 0 success, 1 check failure, 2 usage error.
@@ -37,6 +50,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse  # noqa: E402
+import hashlib  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
@@ -61,15 +75,39 @@ LINEAGE_REMOTES = ("github", "aosp")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 UNIT_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 PROJECT_ATTRS = ("path", "name", "remote", "revision", "upstream", "groups", "clone-depth")
+# The files whose bytes decide what generate and check-tree accept (bind_tools).
+OWN_TOOLS = ("release-manifest.py", "check-stock-files.py")
 
 
 class Failure(Exception):
     pass
 
 
+# Caller variables that would make git read another repository, index or object store, rewrite objects
+# (replace refs, grafts) or inject configuration. git also runs with --no-replace-objects, so a
+# refs/replace/ entry in a repository cannot substitute another commit, tree or blob for a pinned one.
+GIT_SCRUBBED = ("GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_DIR",
+                "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE",
+                "GIT_SHALLOW_FILE", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CEILING_DIRECTORIES",
+                "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS")
+GIT_FIXED = ("-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
+             "-c", "core.attributesFile=" + os.devnull)
+
+
+def git_env():
+    env = {name: value for name, value in os.environ.items()
+           if name not in GIT_SCRUBBED and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
+    env.update(GIT_OPTIONAL_LOCKS="0", LC_ALL="C", GIT_PAGER="cat", GIT_NO_REPLACE_OBJECTS="1")
+    return env
+
+
+def git_run(repo, *args, binary=False):
+    return subprocess.run(["git", "--no-replace-objects", "-C", repo, *GIT_FIXED, *args], capture_output=True,
+                          text=not binary, env=git_env())
+
+
 def git(repo, *args):
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C"))
+    result = git_run(repo, *args)
     if result.returncode:
         raise Failure("%s: git %s: %s" % (repo, " ".join(args), result.stderr.strip()))
     return result.stdout
@@ -86,11 +124,40 @@ def commit_exists(repo, sha, what):
         raise Failure("%s commit %s resolves to %s" % (what, sha, resolved))
 
 
+def show_bytes(repo, sha, path):
+    """The blob at `path` in commit `sha`, read with cat-file (no textconv, filters or replace objects)."""
+    spec = "%s:%s" % (sha, path)
+    kind = git_run(repo, "cat-file", "-t", spec)
+    if kind.returncode or kind.stdout.strip() != "blob":
+        raise Failure("%s at %s has no %s" % (repo, sha, path))
+    result = git_run(repo, "cat-file", "blob", spec, binary=True)
+    if result.returncode:
+        raise Failure("%s at %s has no %s" % (repo, sha, path))
+    return result.stdout
+
+
 def show(repo, sha, path):
     try:
-        return git(repo, "show", "%s:%s" % (sha, path))
-    except Failure:
-        raise Failure("%s at %s has no %s" % (repo, sha, path))
+        return show_bytes(repo, sha, path).decode("utf-8")
+    except UnicodeDecodeError:
+        raise Failure("%s at %s: %s is not UTF-8" % (repo, sha, path))
+
+
+def bind_tools(repo, sha):
+    """The release logic is the device commit's own: this file and the stock-file checker it loads must
+    be byte-equal to tools/release-manifest.py and tools/check-stock-files.py of that commit."""
+    hashes = []
+    for name in OWN_TOOLS:
+        with open(os.path.join(HERE, name), "rb") as source:
+            running = source.read()
+        pinned = show_bytes(repo, sha, "tools/" + name)
+        if running != pinned:
+            raise Failure("%s is not tools/%s of device commit %s (sha256 %s, the commit has %s); run the "
+                          "device commit's own tool" % (os.path.join(HERE, name), name, sha,
+                                                        hashlib.sha256(running).hexdigest(),
+                                                        hashlib.sha256(pinned).hexdigest()))
+        hashes.append((name, hashlib.sha256(running).hexdigest()))
+    return hashes
 
 
 def load_stock_checker():
@@ -212,6 +279,7 @@ def render(header, remotes, removes, projects):
 def cmd_generate(args):
     commit_exists(args.device_repo, args.device_commit, "device")
     commit_exists(args.vendor_repo, args.vendor_commit, "vendor")
+    tools = bind_tools(args.device_repo, args.device_commit)
     record = device_record(args.device_repo, args.device_commit)
     kind, unit, mesa = record["kind"], record["unit"], record["mesa"]
     stock_count = check_vendor(args.device_repo, args.device_commit, args.vendor_repo, args.vendor_commit, record)
@@ -256,6 +324,7 @@ def cmd_generate(args):
         "Vendor commit: %s (%d stock file(s) pinned, Bluetooth path %s)"
         % (args.vendor_commit, stock_count, "A" if record["path_a"] else "B"),
         "Merged (from the device commit): %s" % ", ".join([developer] + sorted(experiments)),
+        "Written by the device commit's own tools: %s" % ", ".join("%s sha256 %s" % pair for pair in tools),
         "Every project below is pinned to a full commit. Lineage's own projects still follow the",
         "manifest commit's branches until the AV-PIN1 repo manifest -r snapshot is recorded;",
         "check it with release-manifest.py check-snapshot.",
@@ -294,6 +363,80 @@ def check_release(path):
         if required not in seen:
             raise Failure("%s: release manifest lacks %s" % (path, required))
     return seen
+
+
+def release_manifest_of(top):
+    """The single release manifest of an Android tree: .repo/local_manifests/ holds exactly one .xml."""
+    directory = os.path.join(top, ".repo", "local_manifests")
+    if not os.path.isdir(directory):
+        raise Failure("%s: missing; a candidate or release tree is synced from one release manifest "
+                      "(manifests/README.md)" % directory)
+    names = sorted(name for name in os.listdir(directory) if name.endswith(".xml"))
+    if len(names) != 1:
+        raise Failure("%s must hold exactly one release manifest, found %s" % (directory, names or "none"))
+    path = os.path.join(directory, names[0])
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise Failure("%s: must be a regular file" % path)
+    return path
+
+
+def clean_head(top, path, allowed_untracked=""):
+    """HEAD of the project at `path`, which must be a clean checkout of it: index == HEAD tree, working
+    tree == index, no unmerged, skip-worktree or assume-unchanged entry, and no untracked or ignored
+    file except under `allowed_untracked`."""
+    repo = os.path.join(top, path)
+    inside = git_run(repo, "rev-parse", "--show-toplevel") if os.path.isdir(repo) else None
+    if inside is None or inside.returncode or \
+            os.path.realpath(inside.stdout.strip()) != os.path.realpath(repo):
+        raise Failure("%s: not the top of a git project" % path)
+    head = git(repo, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    problems = []
+    if git(repo, "ls-files", "--unmerged").strip():
+        problems.append("unmerged index entries")
+    hidden = [entry[2:] for entry in git(repo, "ls-files", "-v", "-z").split("\0")
+              if entry and (entry[0] == "S" or entry[0].islower())]
+    if hidden:
+        problems.append("skip-worktree or assume-unchanged entries: %s" % " ".join(hidden[:5]))
+    if git_run(repo, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "HEAD", "--").returncode:
+        problems.append("index differs from HEAD")
+    if git_run(repo, "diff", "--quiet", "--no-ext-diff", "--no-textconv").returncode:
+        problems.append("working tree differs from the index")
+    others = [name for name in git(repo, "ls-files", "--others", "-z").split("\0") if name]
+    stray = [name for name in others if not (allowed_untracked and name.startswith(allowed_untracked))]
+    if stray:
+        problems.append("untracked or ignored files: %s" % " ".join(stray[:5]))
+    if problems:
+        raise Failure("%s is not a clean checkout of %s: %s" % (path, head, "; ".join(problems)))
+    return head
+
+
+def cmd_check_tree(args):
+    """Candidate/release builds (fyt-options.mk): the device and vendor projects are clean checkouts of
+    exactly the commits the tree's one release manifest pins."""
+    if not UNIT_RE.fullmatch(args.unit):
+        raise Failure("--unit %r is not a unit name" % args.unit)
+    top = os.path.abspath(args.top)
+    manifest = release_manifest_of(top)
+    pins = check_release(manifest)
+    device = clean_head(top, DEVICE_PATH)
+    # The vendor project may hold its private bytes, git-ignored, under the contract's privateRoot of
+    # this unit; the vendor commit's contract must be the one the device calls.
+    checker = load_stock_checker()
+    private_root = checker.EXPECTED_CONTRACT["privateRoot"].replace("<unit>", args.unit) + "/"
+    vendor = clean_head(top, VENDOR_PATH, private_root)
+    try:
+        checker.parse_contract(show(os.path.join(top, VENDOR_PATH), vendor, "verifier-contract.json"),
+                               "vendor %s verifier-contract.json" % vendor)
+    except checker.Failure as failure:
+        raise Failure(str(failure))
+    for path, head in ((DEVICE_PATH, device), (VENDOR_PATH, vendor)):
+        if pins[path] != head:
+            raise Failure("%s is at %s, %s pins %s" % (path, head, manifest, pins[path]))
+    record = device_record(os.path.join(top, DEVICE_PATH), device)
+    if record["unit"] != args.unit:
+        raise Failure("device %s records FYT_BUILD_UNIT %s, the build selected %s" % (device, record["unit"], args.unit))
+    print("ok: %s %s and %s %s are clean and pinned by %s" % (DEVICE_PATH, device, VENDOR_PATH, vendor, manifest))
+    return 0
 
 
 def cmd_check(args):
@@ -340,8 +483,12 @@ def main(argv=None):
     snap = sub.add_parser("check-snapshot", allow_abbrev=False)
     snap.add_argument("--release", required=True)
     snap.add_argument("--snapshot", required=True)
+    tree = sub.add_parser("check-tree", allow_abbrev=False)
+    tree.add_argument("--top", required=True)
+    tree.add_argument("--unit", required=True)
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
-    handlers = {"generate": cmd_generate, "check": cmd_check, "check-snapshot": cmd_check_snapshot}
+    handlers = {"generate": cmd_generate, "check": cmd_check, "check-snapshot": cmd_check_snapshot,
+                "check-tree": cmd_check_tree}
     try:
         return handlers[args.command](args)
     except Failure as failure:
