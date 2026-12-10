@@ -151,6 +151,11 @@ PRODUCT_PACKAGES += \
     libhidltransport \
     libhwbinder
 
+# blink (BT phone/A2DP, 32-bit) was built against the Android 10 AudioTrack/AudioRecord/MediaPlayer ABI.
+# extract-files.sh points its DT_NEEDED libaudioclient.so at this shim (common/shims/libblink_audio).
+PRODUCT_PACKAGES += \
+    libblink_audio
+
 # The stock kernel has no userfaultfd. Without this the boot image is compiled for the userfaultfd GC
 # and ART recompiles the boot classpath on every boot.
 PRODUCT_ENABLE_UFFD_GC := false

@@ -255,6 +255,21 @@ fi
 # libopus: the CarPlay plugins link it from /system/lib64 (init-sepolicy review M5).
 if [ -f "$P/system/lib64/libopus.so" ]; then pass "libopus in /system/lib64"; else fail "libopus missing from /system/lib64 (add libopus to PRODUCT_PACKAGES)"; fi
 
+# blink (FYT BT phone/A2DP) on Android 14: libblink_audio shim + fixed-up blink (common/shims/libblink_audio).
+LB=$TOP/prebuilts/clang/host/linux-x86/llvm-binutils-stable
+BS=$P/system/lib/libblink_audio.so
+if [ -f "$BS" ]; then pass "libblink_audio in /system/lib"; else fail "libblink_audio missing from /system/lib (PRODUCT_PACKAGES)"; fi
+"$LB/llvm-readelf" -d "$P/system/bin/blink" 2>/dev/null | grep -q '\[libblink_audio\.so\]' \
+  && pass "blink NEEDs libblink_audio.so" || fail "blink is not fixed up (vendor repo has the stock blink: re-run extract-files.sh)"
+# The renamed (fytshim) and Android 10-only symbols blink imports (15) must all be exported by the shim.
+"$LB/llvm-nm" -D -u "$P/system/bin/blink" 2>/dev/null | awk '{print $2}' \
+  | grep -E '^_ZN?K?7fytshim|AudioTrackC1E19|AudioRecordC1E14|AudioRecord16getMinFrameCountEPjj14|setPhoneStateE12audio_mode_t$|MediaPlayerC1Ev$' \
+  > "$W/blink-shim-syms"
+miss=$(while read -r s; do "$LB/llvm-nm" -D --defined-only "$BS" 2>/dev/null | grep -q " $s\$" || echo "$s"; done < "$W/blink-shim-syms")
+n=$(wc -l < "$W/blink-shim-syms")
+[ -f "$BS" ] && [ "$n" -eq 15 ] && [ -z "$miss" ] && pass "libblink_audio exports the 15 symbols blink needs from it" \
+  || fail "blink needs $n shim symbols (expected 15); not exported by libblink_audio: $miss"
+
 # 4. Split SELinux policy compiles the way init compiles it at boot (init-sepolicy review M1).
 VI=$VP/vendor.img
 mkdir -p "$W/vsel"

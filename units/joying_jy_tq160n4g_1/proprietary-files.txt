@@ -84,7 +84,9 @@ bin/idb|e548df1b2a291e7f461165a45189fe93caccd977
 # init.syu.rc starts /oem/bin/blink (32-bit); stock also ships /system/bin/blink (same name; /oem/bin contents not dumped, unverified copy).
 # blink talks HFP/A2DP over /dev/ttyS0|BT_serial and libaudioclient/libtinyalsa. /oem/blink_config.ini etc. are symlinks to res/bluetooth/.
 # bttype probes the BT module on /dev/ttyS0 and sets persist.lsec.bluetooth_type.
-bin/blink|26f7925d241bd13ccfb43a11e8d99fd08155e8a7
+# blink is fixed up for Android 14 (extract-files.sh blob_fixup, common/shims/libblink_audio):
+# second sha1 = after the fixup.
+bin/blink|26f7925d241bd13ccfb43a11e8d99fd08155e8a7|81596f56c2434c21d769f59cfa5188d9004a27c9
 bin/bttype|0b00356ed2de6b8b41e0ee2ecc9a6ba56c8087e0
 res/bluetooth/blink_config.ini|7a17f811be154408338c59845fe25daefa59db04
 res/bluetooth/blink_ring.mp3|2bbab59dba86bd0165c502361b40d1f6bf0e371a
