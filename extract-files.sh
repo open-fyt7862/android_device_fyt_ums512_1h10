@@ -1,8 +1,7 @@
 #!/bin/bash
 #
-# Copyright (C) 2016 The CyanogenMod Project
-# Copyright (C) 2017-2020 The LineageOS Project
-#
+# SPDX-FileCopyrightText: 2016 The CyanogenMod Project
+# SPDX-FileCopyrightText: 2017-2024 The LineageOS Project
 # SPDX-License-Identifier: Apache-2.0
 #
 # Extract the FYT system blobs listed in proprietary-files.txt into vendor/fyt/ums512_1h10.
@@ -25,9 +24,13 @@ VENDOR=fyt
 MY_DIR="${BASH_SOURCE%/*}"
 if [[ ! -d "${MY_DIR}" ]]; then MY_DIR="${PWD}"; fi
 
-LINEAGE_ROOT="${MY_DIR}"/../../..
+ANDROID_ROOT="${MY_DIR}/../../.."
 
-HELPER="${LINEAGE_ROOT}/vendor/lineage/build/tools/extract_utils.sh"
+# Keep XML blobs byte-identical (21 otherwise moves leading comments in front of the XML header).
+export TARGET_DISABLE_XML_FIXING=true
+
+# LineageOS 21 moved extract_utils.sh from vendor/lineage/build/tools/ to tools/extract-utils/.
+HELPER="${ANDROID_ROOT}/tools/extract-utils/extract_utils.sh"
 if [ ! -f "${HELPER}" ]; then
     echo "Unable to find helper script at ${HELPER}"
     exit 1
@@ -46,11 +49,11 @@ fyt_default_unit() {
 # Point extract_utils at vendor/fyt/ums512_1h10/units/<unit> instead of vendor/fyt/ums512_1h10.
 fyt_unit_outdir() {
     export OUTDIR="vendor/${VENDOR}/${DEVICE}/units/${UNIT}"
-    mkdir -p "${LINEAGE_ROOT}/${OUTDIR}"
-    export PRODUCTMK="${LINEAGE_ROOT}/${OUTDIR}/${DEVICE}-vendor.mk"
-    export ANDROIDBP="${LINEAGE_ROOT}/${OUTDIR}/Android.bp"
-    export ANDROIDMK="${LINEAGE_ROOT}/${OUTDIR}/Android.mk"
-    export BOARDMK="${LINEAGE_ROOT}/${OUTDIR}/BoardConfigVendor.mk"
+    mkdir -p "${ANDROID_ROOT}/${OUTDIR}"
+    export PRODUCTMK="${ANDROID_ROOT}/${OUTDIR}/${DEVICE}-vendor.mk"
+    export ANDROIDBP="${ANDROID_ROOT}/${OUTDIR}/Android.bp"
+    export ANDROIDMK="${ANDROID_ROOT}/${OUTDIR}/Android.mk"
+    export BOARDMK="${ANDROID_ROOT}/${OUTDIR}/BoardConfigVendor.mk"
 }
 UNIT=$(fyt_default_unit || true)  # empty with several units and no lunch: --unit decides
 
@@ -99,7 +102,7 @@ if [ -f "${SRC}" ] && [[ "${SRC}" == *.img ]]; then
     STAGE_DIR="$(mktemp -d)"
     trap 'rm -rf "${STAGE_DIR}"' EXIT
     echo "Staging blobs from ${SRC} into ${STAGE_DIR}"
-    egrep -v '(^#|^[[:space:]]*$)' "${LIST}" | while read -r line; do
+    grep -E -v '(^#|^[[:space:]]*$)' "${LIST}" | while read -r line; do
         spec="${line%%|*}"     # drop |sha1 pin
         spec="${spec#-}"       # drop package marker
         spec="${spec%%;*}"     # drop ;PRESIGNED etc.
@@ -111,13 +114,24 @@ if [ -f "${SRC}" ] && [[ "${SRC}" == *.img ]]; then
     SRC="${STAGE_DIR}"
 fi
 
+# No blob is modified: every file must keep the sha1 pinned in proprietary-files.txt.
+# 21 calls blob_fixup for each file and treats return 1 as "no fixup".
 function blob_fixup() {
     case "${1}" in
+        *)
+            return 1
+            ;;
     esac
+
+    return 0
+}
+
+function blob_fixup_dry() {
+    blob_fixup "$1" ""
 }
 
 # Initialize the helper
-setup_vendor "${DEVICE}" "${VENDOR}" "${LINEAGE_ROOT}" false "${CLEAN_VENDOR}"
+setup_vendor "${DEVICE}" "${VENDOR}" "${ANDROID_ROOT}" false "${CLEAN_VENDOR}"
 fyt_unit_outdir
 
 extract "${LIST}" "${SRC}" "${KANG}" --section "${SECTION}"

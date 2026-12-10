@@ -19,6 +19,7 @@ DEV = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 VENDOR_CANDIDATES = (
     os.path.normpath(os.path.join(DEV, "../../../vendor/fyt/ums512_1h10")),
     os.path.normpath(os.path.join(DEV, "../android_vendor_fyt_ums512_1h10")),
+    os.path.normpath(os.path.join(DEV, "../android_vendor_fyt_ums512_1h10-lineage22-kernel4.14")),
     os.path.normpath(os.path.join(DEV, "../android_vendor_fyt_ums512_1h10-lineage-17.1")),
 )
 REQUIRED = ("STOCK_BUILD FIRMWARE FIRMWARE_SHA256 PANEL DENSITY AAPT_PREF_CONFIG SUPER_SIZE ELABLE_SIZE "
