@@ -161,10 +161,12 @@ def drop_property_files(meta):
 
 
 def fyt_compatible_script(script):
-    """Make a 17.1 full-OTA updater-script runnable by FYT's official update-binary.
+    """Make a LineageOS full-OTA updater-script runnable by FYT's official update-binary.
 
-    17.1 always emits package_extract_dir("install", "/tmp/install") and set_metadata_recursive(
-    "/tmp/install...") for LineageOS's backuptool, even with --backup=false. FYT's binary has neither
+    17.1 and 21 (non_ab_ota.py WriteFullOTAPackage) always emit package_extract_dir("install",
+    "/tmp/install") and set_metadata_recursive("/tmp/install...") (21: for /tmp/install and
+    /tmp/install/bin) for LineageOS's backuptool, even with --backup=false. 21 also stores recovery.img in
+    the package; it is only written by two-step packages, which we never build. FYT's binary has neither
     function (re-review round 3, boot-flash R3-1), and nothing else uses /tmp/install once backuptool is
     off. Drop those statements, then refuse the package if it still calls a function the FYT binary lacks.
     """

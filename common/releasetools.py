@@ -8,12 +8,13 @@ Goal: a full block OTA that, like FYT's stock package, rebuilds super with all f
 partitions of group_unisoc (product, vendor, system, elable; the stock OTA's dynamic_partitions_op_list)
 and writes boot. Nothing else (no bootloader chain, modem, NV, dtbo, socko, recovery, vbmeta).
 
-Why hooks are needed on LineageOS 17.1 (build/make/tools/releasetools, lineage-17.1):
+Why hooks are needed (checked on LineageOS 17.1 and on LineageOS 21, where the non-A/B code moved to
+build/make/tools/releasetools/non_ab_ota.py):
   * vendor is BOARD_PREBUILT_VENDORIMAGE, so target-files has IMAGES/vendor.img but no VENDOR/ dir.
-    GetBlockDifferences() only diffs partitions that have a VENDOR/-style dir, and
+    GetBlockDifferences() only diffs partitions that have a VENDOR/-style dir (HasPartition), and
     WriteFullOTAPackage() then passes build_without_vendor=True to DynamicPartitionsDifference,
     which emits only "resize" ops and never writes vendor.
-  * elable has no build-system support in Android 10 at all. Android.mk ships it with
+  * elable has no build-system support for a non-A/B super OTA. Android.mk ships it with
     add-radio-file, so it appears as RADIO/elable.img in target-files.
 This module:
   1. adds vendor + elable to the info dict's dynamic_partition_list and
@@ -30,8 +31,13 @@ import logging
 import os
 import shlex
 
-import blockimgdiff
 import common
+
+# Android 11+ moved FileImage from blockimgdiff.py to images.py (LineageOS 21: images.FileImage).
+try:
+  from images import FileImage
+except ImportError:  # LineageOS 17.1
+  from blockimgdiff import FileImage
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +79,8 @@ def _force_full_dynamic_layout():
       kwargs["build_without_vendor"] = False
       orig.__init__(self, *args, **kwargs)
 
-  # ota_from_target_files looks the class up as common.DynamicPartitionsDifference at call time.
+  # ota_from_target_files (17.1) and non_ab_ota.py (21) look the class up as
+  # common.DynamicPartitionsDifference at call time.
   common.DynamicPartitionsDifference = FytDynamicPartitionsDifference
 
 
@@ -106,7 +113,7 @@ def FullOTA_GetBlockDifferences(info):
     _append_unique(info_dict, group_key, name)
 
     logger.info("FYT: adding prebuilt logical partition %s from %s", name, path)
-    diffs.append(common.BlockDifference(name, blockimgdiff.FileImage(path), src=None))
+    diffs.append(common.BlockDifference(name, FileImage(path), src=None))
 
   _force_full_dynamic_layout()
   return diffs
