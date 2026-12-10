@@ -29,6 +29,12 @@ declare -a order=(
   "packages/modules/Connectivity|packages/modules/Connectivity/0001-td-allow-failing-to-load-bpf-programs.patch"
   "packages/modules/Connectivity|packages/modules/Connectivity/0002-td-ignore-bpf-jit-sysctl-on-4.14.patch"
   "packages/modules/Connectivity|packages/modules/Connectivity/0003-td-revert-netd-abort-on-init-fail.patch"
+  # TrebleDroid netd 0004: netd itself still exit(1)s when libnetd_updatable init fails; Connectivity 0003
+  # only takes the abort out of the library. The two go together.
+  "system/netd|system/netd/0001-td-dont-abort-on-cgroup-bpf-setup-fail.patch"
+  # P1 puts com.syu.ipc into framework.jar; the boot jar package check (part of droidcore, so mka bacon)
+  # rejects packages that aren't on its allow list.
+  "build/soong|build/soong/0001-fyt-allow-com-syu-ipc-boot-jar-package.patch"
 )
 
 for entry in "${order[@]}"; do
@@ -36,15 +42,17 @@ for entry in "${order[@]}"; do
   patch=$here/${entry##*|}
   dir=$root/$proj
   [ -d "$dir/.git" ] || [ -f "$dir/.git" ] || { echo "not a git project: $dir" >&2; exit 1; }
-  if git -C "$dir" apply --check "$patch" 2>/dev/null; then
+  # Reverse check first: a patch that only adds lines still passes the forward check after it is applied,
+  # and applying it twice duplicates code (2026-12-09 review R1 M1).
+  if git -C "$dir" apply --check --reverse "$patch" 2>/dev/null; then
+    echo "already applied: $proj <- ${entry##*|}"
+  elif git -C "$dir" apply --check "$patch" 2>/dev/null; then
     if [ "$mode" = "--check" ]; then
       echo "ok (would apply): $proj <- ${entry##*|}"
     else
       git -C "$dir" apply --index "$patch"
       echo "applied: $proj <- ${entry##*|}"
     fi
-  elif git -C "$dir" apply --check --reverse "$patch" 2>/dev/null; then
-    echo "already applied: $proj <- ${entry##*|}"
   else
     echo "FAILED: $proj <- ${entry##*|} (run: git -C $dir apply -v --reject $patch)" >&2
     exit 1

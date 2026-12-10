@@ -50,7 +50,9 @@ are set and the FYT apps run). They are now plain `Note:` comments.
 | [`frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch`](frameworks/base/0002-fyt-no-permission-review-for-system-apps.patch) | `frameworks/base` | **P0d.** No legacy permission-review screen for system apps (FYT's `/oem` apps target old SDKs) |
 | [`frameworks/base/0003-fyt-p4-acc-power.patch`](frameworks/base/0003-fyt-p4-acc-power.patch) | `frameworks/base` | **P4.** ACC power handling (`LsecPower`) and a screen timeout that can't overflow |
 | [`frameworks/base/0004-fyt-skip-oem-apps.patch`](frameworks/base/0004-fyt-skip-oem-apps.patch) | `frameworks/base` | **P11.** PackageManager skips the `/oem/app` entries named in `ro.fyt.oem.skip_apps`. The device tree lists `Launcher3`, so FYT's copy doesn't hide LineageOS's Trebuchet (same package name) |
-| [`packages/modules/Connectivity/0001-0003`](packages/modules/Connectivity/) | `packages/modules/Connectivity` | **BPF tolerance, from TrebleDroid** (authors in the patch headers, Apache-2.0). 0002 is required: the stock 4.14 kernel has no BPF JIT, so `netbpfload` can't write `/proc/sys/net/core/bpf_jit_enable`, exits, and init reboots the unit (`reboot_on_failure`). 0001 and 0003 make a BPF program or map that fails on the 4.14 verifier non-fatal for netd |
+| [`packages/modules/Connectivity/0001-0003`](packages/modules/Connectivity/) | `packages/modules/Connectivity` | **BPF tolerance, from TrebleDroid** (authors in the patch headers, Apache-2.0; taken from GammaOSNext's copy, `lineage_patches_unified/patches_treble_td/platform_packages_modules_Connectivity`: our 0001, 0002, 0003 are its 0001, 0005, 0006). 0002 is required: the stock 4.14 kernel has no BPF JIT, so `netbpfload` can't write `/proc/sys/net/core/bpf_jit_enable`, exits, and init reboots the unit (`reboot_on_failure`). 0001 makes a failed cgroup BPF attach in netd non-fatal; 0003 (with `system/netd/0001`) keeps netd running when its BPF init fails. Not covered: a BPF program that fails the 4.14 verifier still makes `netbpfload` return 2, and init then reboots the unit. Check `logcat -b all | grep -i bpf` on the first boot |
+| [`system/netd/0001`](system/netd/) | `system/netd` | **From TrebleDroid** (`system_netd` patch 0004). netd no longer exits when `libnetd_updatable` init fails (cgroup BPF setup on a 4.14 kernel). Goes with Connectivity 0003 |
+| [`build/soong/0001`](build/soong/) | `build/soong` | Adds `com.syu.ipc` to the boot jar package allow list. P1 puts that package into `framework.jar`, and the check runs in every `mka bacon` |
 | [`device-fallback/`](device-fallback/) | device tree | `BoardConfig.fyt.mk` (lines the device tree needs for P0/P0b, **required in both designs**), and a P0 fallback without the `system/core` patch: `fyt-oem.rc` + `fyt_props.sh` |
 | [`apply.sh`](apply.sh) | | Applies the patches in order |
 
@@ -66,8 +68,10 @@ common/patches/apply.sh ~/lineage           # git apply --index into each projec
 To undo a project: `git -C ~/lineage/<project> reset --hard`. Manual equivalent per patch:
 `cd ~/lineage/<project> && git apply <patch>` (or `patch -p1 < <patch>`).
 
-Then add [`device-fallback/BoardConfig.fyt.mk`](device-fallback/BoardConfig.fyt.mk) to
-`device/fyt/ums512_1h10/BoardConfig.mk` (include it or copy the lines):
+This device tree already includes the board lines P0 and P0b need: `common/BoardConfigCommon.mk` includes
+[`common/BoardConfig.fyt.mk`](../BoardConfig.fyt.mk). Don't also include
+[`device-fallback/BoardConfig.fyt.mk`](device-fallback/BoardConfig.fyt.mk): it is a copy for other device
+trees, and including both compiles the FYT policy twice. Its lines are:
 
 - `BOARD_ROOT_EXTRA_FOLDERS += fem elable lsecfs`: the stock first-stage fstab (kept boot ramdisk)
   mounts `by-name/oem` on `/fem` and the logical `elable` on `/elable`, so the mount points must
@@ -88,9 +92,12 @@ Ported 2026-12-09 against these commits (pinned in `manifests/local_manifest.xml
 | `system/core` | `ec299bf6da55702b7b9675d60a0faf2815f0dc6d` |
 | `system/sepolicy` | `83bf38d56eac5d44b59bad9b497521274734ee34` |
 | `frameworks/base` | `d4d76baa424bd1c634ac6f3a537d4b1c0b03ae15` |
+| `packages/modules/Connectivity` | `965d387f90f22d20c3cba4dc90fd900f2e1b7ed0` |
+| `system/netd` | `dbc81b7c46cc59f761c0ac5e390f3fc71dfa7b40` |
+| `build/soong` | `7e2be266cfde19c5e0cbc8e4ed016d5572abd4fb` |
 
 Check: each patch passes `git apply --check` on a clean clone of that commit, and `apply.sh`
-applies all eight in order to a copy of the touched files. Not compiled.
+applies all thirteen in order on the build PC's synced tree. Not compiled yet.
 
 | Patch | 21 status | What changed |
 |---|---|---|

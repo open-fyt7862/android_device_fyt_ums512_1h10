@@ -1,0 +1,20 @@
+From: Angelo Yang <22626742+OnlyOneByte@users.noreply.github.com>
+Subject: [PATCH] check_boot_jars: allow com.syu.ipc (FYT P1)
+
+P1 adds the com.syu.ipc binder interfaces to framework.jar. The boot jar package
+check runs as part of droidcore (and so mka bacon) and rejects packages that are
+not on this list.
+---
+diff --git a/scripts/check_boot_jars/package_allowed_list.txt b/scripts/check_boot_jars/package_allowed_list.txt
+index 063e9f0..5fa6637 100644
+--- a/scripts/check_boot_jars/package_allowed_list.txt
++++ b/scripts/check_boot_jars/package_allowed_list.txt
+@@ -134,6 +134,8 @@ dalvik\..*
+ libcore\..*
+ android\..*
+ com\.android\..*
++# FYT car-app binder interfaces in framework.jar (device/fyt/ums512_1h10 patch P1)
++com\.syu\.ipc(\..*)?
+ ###################################################
+ # android.test.base.jar
+ junit\.extensions
